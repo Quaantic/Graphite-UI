@@ -227,3 +227,22 @@ The build check verifies bundle freshness, not live client behavior. See [TESTIN
 ## Credits and usage
 
 See [CREDITS.md](CREDITS.md) for the original library attribution and supplied Uiverse pattern and component credits. The original library's redistribution license has not been established; verify permission before redistributing this derivative. The showcase is UI-only and does not modify gameplay or send gameplay-related remote events. Use the library in authorized environments.
+
+
+## Provider buttons in the key screen
+
+Pass `Providers` and `OnProvider` to `KeySystem:Open` to replace the optional Get Key/Discord row with up to three Graphite-native provider buttons:
+
+```lua
+Providers = {
+    {Id="workink", Label="Work.ink", Available=true},
+    {Id="lootlabs", Label="LootLabs", Available=false, Reason="Not configured"},
+    {Id="linkvertise", Label="Linkvertise", Available=false, Reason="Not configured"},
+},
+OnProvider = function(provider)
+    -- Supply your application's action; this UI does not hold provider credentials.
+    return provider.Label
+end,
+```
+
+Existing callers that omit `Providers` keep their existing Get Key/Discord callbacks. Availability is presentation only; validate completion and license issuance on the application server.

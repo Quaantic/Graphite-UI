@@ -249,8 +249,25 @@ function KeySystem:Open(options)
             if not closed then status(ok and type(message)=="string" and message or (ok and "Action completed." or "Action unavailable.")) end
         end)
     end
-    actionButton("GET KEY","accessLink",17,253,185,29,function() externalAction(options.OnGetKey,"No key provider configured.") end,nil,accent)
-    actionButton("DISCORD","accessDiscord",210,253,187,29,function() externalAction(options.OnDiscord,"No Discord invite configured.") end,Color3.fromRGB(43,48,79),Color3.fromRGB(159,172,255))
+    -- Global provider choices are supplied by the caller. Styling stays in Graphite.
+    if type(options.Providers)=="table" then
+        local providers=options.Providers
+        for index=1,math.min(#providers,3) do
+            local provider=providers[index]
+            local caption=type(provider.Label)=="string" and provider.Label or "Provider"
+            local x=17+(index-1)*129
+            actionButton(caption,"accessLink",x,253,122,29,function()
+                if provider.Available~=true then status(provider.Reason or "Provider not configured."); return end
+                externalAction(function()
+                    if type(options.OnProvider)=="function" then return options.OnProvider(provider) end
+                    return "No provider handler configured."
+                end,"No provider handler configured.")
+            end,nil,accent)
+        end
+    else
+        actionButton("GET KEY","accessLink",17,253,185,29,function() externalAction(options.OnGetKey,"No key provider configured.") end,nil,accent)
+        actionButton("DISCORD","accessDiscord",210,253,187,29,function() externalAction(options.OnDiscord,"No Discord invite configured.") end,Color3.fromRGB(43,48,79),Color3.fromRGB(159,172,255))
+    end
 
     local elapsed,accum=0,0
     watch(MotionRunService.Heartbeat,function(dt)
