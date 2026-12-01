@@ -52,7 +52,7 @@ function KeySystem:Open(options)
         BackgroundTransparency=1, BorderSizePixel=0, AutoButtonColor=false, Active=true,
         Modal=true, Selectable=false,
     })
-    local width, height = 414, 330
+    local width, height = 414, 344
     local panel = frame(root, theme.background, {
         AnchorPoint=Vector2.new(0.5,0.5), Position=UDim2.fromScale(0.5,0.5),
         Size=UDim2.fromOffset(width,height), Active=true, ZIndex=2,
@@ -135,14 +135,19 @@ function KeySystem:Open(options)
         return btn,cap
     end
 
+    local headerFeedback
     -- Compact brand header, real Graphite close glyph, no oversized lock tile.
     local mark=frame(panel,theme.accentSurface,{Position=UDim2.fromOffset(16,15),Size=UDim2.fromOffset(34,34)})
     round(mark,9)
     local markStroke=outline(mark)
     markStroke.Color=accent; markStroke.Transparency=0.5
     icon(mark,"accessLock",accent,20,UDim2.fromOffset(7,7))
-    label(options.Title or "Graphite UI",16,UDim2.fromOffset(60,13),UDim2.fromOffset(295,22),theme.text,true)
-    label(options.Subtitle or "ACCESS CONTROL  /  KEY SYSTEM",11,UDim2.fromOffset(60,35),UDim2.fromOffset(295,16),theme.muted)
+    label(options.Title or "Graphite UI",16,UDim2.fromOffset(60,13),UDim2.fromOffset(220,22),theme.text,true)
+    label(options.Subtitle or "ACCESS CONTROL  /  KEY SYSTEM",11,UDim2.fromOffset(60,35),UDim2.fromOffset(220,16),theme.muted)
+    if type(options.OnDiscord)=="function" then
+        local discordButton=actionButton("","accessDiscord",326,16,32,32,function() task.spawn(function() local ok,message=pcall(options.OnDiscord);if headerFeedback then headerFeedback(ok and message or "Discord link unavailable.") end end) end,Color3.fromRGB(43,48,79),Color3.fromRGB(159,172,255),true)
+        discordButton.Name="DiscordInvite"
+    end
     actionButton("","close",366,16,32,32,function() cleanup("cancel",true) end,nil,theme.muted,true)
     frame(panel,theme.line,{Position=UDim2.fromOffset(16,62),Size=UDim2.new(1,-32,0,1),BackgroundTransparency=0.58})
 
@@ -195,9 +200,9 @@ function KeySystem:Open(options)
         counter.Text=tostring(utf8.len(input.Text) or #input.Text).."/"..maxLength
     end)
 
-    local statusBg=frame(panel,theme.rail,{Position=UDim2.fromOffset(17,288),Size=UDim2.fromOffset(380,28)})
+    local statusBg=frame(panel,theme.rail,{Position=UDim2.fromOffset(17,288),Size=UDim2.fromOffset(380,42)})
     round(statusBg,7)
-    local dot=frame(statusBg,accent,{Position=UDim2.fromOffset(10,11),Size=UDim2.fromOffset(6,6)})
+    local dot=frame(statusBg,accent,{Position=UDim2.fromOffset(10,18),Size=UDim2.fromOffset(6,6)})
     round(dot,3)
     local feedback=text(statusBg,"TextLabel","Awaiting input...",11,{
         Position=UDim2.fromOffset(24,0),Size=UDim2.new(1,-32,1,0),
@@ -209,6 +214,7 @@ function KeySystem:Open(options)
         animate(feedback,0.18,{TextColor3=color or theme.muted})
         animate(dot,0.18,{BackgroundColor3=color or accent})
     end
+    headerFeedback=status
     local submit,submitText
     local function validate()
         if closed or busy then return end
