@@ -1,6 +1,6 @@
 -- From Uiverse.io by Cybercom682 - https://uiverse.io/Cybercom682/empty-wolverine-58
 -- MIT License, Copyright (c) Cybercom682
--- UI Library / Graphite v7: standalone, visual-only preview.
+-- UI Library / Graphite V9: standalone, visual-only preview.
 -- Inline single-select / multi-select dropdowns and two-column component lab.
 -- Visual inspiration: https://uiverse.io/adamgiebl/wise-moth-35 (adamgiebl)
 -- Native Luau styling; no CSS or third-party code downloaded.
@@ -318,6 +318,17 @@ local function animate(target: Instance, duration: number, properties: Propertie
 end
 
 local buttonStates = setmetatable({}, { __mode = "k" })
+-- Glass only applies to content controls, not modal dialogs or notifications.
+local function registerGlass(object: GuiObject, strength: number)
+    local style = styleFor(object)
+    if not style.glassBindings or not style.glassRoot or not object:IsDescendantOf(style.glassRoot) then return end
+    local function refresh()
+        animate(object, 0.18, {BackgroundTransparency = strength * (style.glassAmount or 0)})
+    end
+    style.glassBindings[object] = refresh
+    refresh()
+end
+
 local function styleButton(element: TextButton, quiet: boolean?, variant: string?)
     local previous = buttonStates[element]
     if previous then
@@ -340,7 +351,7 @@ local function styleButton(element: TextButton, quiet: boolean?, variant: string
         local active = hover or focused or pressed
         local goal = {
             BackgroundColor3 = base:Lerp(pressed and theme.ink or theme.text, pressed and 0.24 or active and 0.10 or 0),
-            BackgroundTransparency = state.quiet and not active and 1 or 0,
+            BackgroundTransparency = state.quiet and not active and 1 or ((style.glassRoot and element:IsDescendantOf(style.glassRoot)) and (style.glassAmount or 0) * (pressed and 0.40 or active and 0.50 or 0.70) or 0),
         }
         local border = { Color = focused and theme.accent or active and theme.line:Lerp(theme.text, 0.25) or theme.line, Transparency = active and 0.12 or state.quiet and 1 or 0.28 }
         sheen.Enabled = not (state.quiet and not active)
@@ -360,6 +371,9 @@ local function styleButton(element: TextButton, quiet: boolean?, variant: string
         end
     end
     state.refresh = refresh
+    if style.glassBindings and style.glassRoot and element:IsDescendantOf(style.glassRoot) then
+        style.glassBindings[element] = function() refresh(true) end
+    end
     buttonStates[element] = state
     bindAccent(style, element, function() refresh(true) end)
     element.MouseEnter:Connect(function() hover = true; refresh(true) end)
@@ -398,6 +412,7 @@ local function field(parent: Instance, placeholder: string, size: UDim2)
     create("UIPadding", element, { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) })
     local theme = styleFor(element).theme
     element.BackgroundColor3 = theme.rail
+    registerGlass(element, 0.60)
     polish(element, 1, 0.88)
     local stroke = outline(element)
     local function refresh()
@@ -506,6 +521,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         cornerRadius = bounded(settings.CornerRadius, 12, 0, 24),
         animations = settings.Animations ~= false, iconImages = {},
         corners = setmetatable({}, {__mode = "k"}), accentBindings = setmetatable({}, {__mode = "k"}),
+        glassBindings = setmetatable({}, {__mode = "k"}), glassAmount = 0,
         animationSpeed = bounded(settings.AnimationSpeed, 1, 0.25, 4),
     }
     local toggleKeys = table.clone(settings.ToggleKeys or {Enum.KeyCode.RightShift, Enum.KeyCode.RightControl})
@@ -723,6 +739,8 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     })
     self.body = frame(self.shell, palette.background, { BackgroundTransparency = 1 })
     self.patternRoot = frame(self.body, palette.background, {Name = "ThemePattern", Position = UDim2.fromOffset(3, 3), Size = UDim2.new(1,-6,1,-6), BackgroundTransparency = 1, ClipsDescendants = true, Visible = false, Active = false})
+    self.glassStrength = 0.85
+    self.patternName = "Solid"
     self.title = text(self.body, "TextLabel", "", 18, {
         Position = UDim2.fromOffset(16, 8), Size = UDim2.new(1, -72, 0, 38),
         TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = textColors.Heading,
@@ -730,6 +748,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     self.pages = frame(self.body, palette.background, {
         BackgroundTransparency = 1, ClipsDescendants = true, Position = UDim2.fromOffset(0, 60), Size = UDim2.new(1, 0, 1, -60),
     })
+    style.glassRoot = self.pages
 
     self.modal = frame(self.shell, Color3.new(0, 0, 0), {
         Size = UDim2.fromScale(1, 1), BackgroundTransparency = 0.38, Visible = false, Active = true, ZIndex = 5,
@@ -1097,17 +1116,32 @@ function Window:SetAccentColor(color: Color3, surface: Color3?)
 end
 
 function Window:SetTheme(name: string)
-    if self.destroyed or not themePresets[name] then return false end
+    -- Background-only themes; accept legacy names as aliases.
     local preset = themePresets[name]
-    setPalette(self, preset)
-    self.themeName = name
-    installPattern(self, preset.pattern)
+    return self:SetPattern(preset and preset.pattern or name)
+end
+
+function Window:SetPalette(name: string)
+    if self.destroyed or not themePresets[name] then return false end
+    setPalette(self, themePresets[name])
     return true
 end
 
+function Window:SetGlassStrength(value: number)
+    if self.destroyed then return end
+    self.glassStrength = bounded(value, 0.85, 0, 1)
+    self.style.glassAmount = self.patternName == "Solid" and 0 or self.glassStrength
+    for object, refresh in pairs(self.style.glassBindings) do
+        if object.Parent then refresh() end
+    end
+end
+
 function Window:SetPattern(name: string)
-    if self.destroyed then return false end
-    return installPattern(self, name)
+    if self.destroyed or not table.find(patternNames, name) then return false end
+    if self.patternName ~= name then installPattern(self, name) end
+    self:SetGlassStrength(self.glassStrength)
+    if self.patternSelector then self.patternSelector.Set(name, true) end
+    return true
 end
 
 function Window:SetPatternMotion(enabled: boolean)
@@ -1608,6 +1642,7 @@ function Tab:AddSection(title: string, options: SectionOptions?)
     })
     round(section.card, 12)
     surface(section.card)
+    registerGlass(section.card, 0.74)
     section.content = frame(section.card, palette.card, {
         Position = UDim2.fromOffset(cardInset, 12), Size = UDim2.new(1, -2 * cardInset, 0, 0),
         BackgroundTransparency = 1,
@@ -1933,6 +1968,7 @@ local function inlineSelector(section, title: string, values: {string}, initial,
     local panel = frame(row, theme.rail, {Position = UDim2.fromOffset(2, headerHeight + 4), Size = UDim2.new(1, -4, 0, 0), Visible = false, ClipsDescendants = true})
     round(panel, 10)
     surface(panel)
+    registerGlass(panel, 0.30)
     local searchBox = field(panel, "Search...", UDim2.new(1, -16, 0, 32))
     searchBox.Position = UDim2.fromOffset(8, 8)
     local listHeight = math.max(1, math.min(maximumRows, #choices)) * pitch + 4
@@ -2530,6 +2566,7 @@ function Section:Priority(title: string, initial: {string}, onChanged: ({string}
         local card = frame(list, theme.control, {Position = UDim2.fromOffset(0, (index - 1) * pitch), Size = UDim2.new(1, 0, 0, height)})
         round(card, 10)
         local border = surface(card)
+        registerGlass(card, 0.68)
         local grip = text(card, "TextButton", "", 24, {AnchorPoint=Vector2.new(1,0.5), Position=UDim2.new(1,-8,0.5,0), Size=UDim2.fromOffset(56,48), BackgroundColor3=theme.rail, BackgroundTransparency=0, TextColor3=theme.muted, AutoButtonColor=false, Selectable=false})
         round(grip,8)
         outline(grip)
@@ -2612,7 +2649,8 @@ function Section:Progress(title: string, initial: number)
 end
 
 local Library = {
-    ThemeNames = table.freeze(table.clone(themeNames)),
+    ThemeNames = table.freeze(table.clone(patternNames)),
+    PaletteNames = table.freeze(table.clone(themeNames)),
     PatternNames = table.freeze(table.clone(patternNames)),
     IconLicense = "https://lucide.dev/license",
     Symbols = table.freeze({ Search = "search", Overview = "overview", Controls = "controls", Settings = "settings", Notice = "notice", Pin = "pin", Close = "close", Layers = "layers", Chevron = "chevron", Plus = "plus", Minus = "minus" }),
@@ -2640,16 +2678,15 @@ function Library:CreateWindow(options: WindowOptions?)
     end
     local window = Window.new(parent, settings.Title, settings)
     local themes = window:AddTab("Themes", "layers", {Dock=true})
-    local presets = themes:AddSection("Theme presets", {Collapsible=false})
-    for _, name in ipairs(themeNames) do
-        presets:Button(name, "Apply", function() window:SetTheme(name) end)
-    end
-    local patterns = themes:AddSection("Background patterns")
-    for _, name in ipairs(patternNames) do patterns:Button(name,"Apply",function() window:SetPattern(name) end) end
-    patterns:Toggle("Animate background",true,function(value) window:SetPatternMotion(value) end)
-    local colors = themes:AddSection("Custom colors")
-    colors:ColorPicker("Accent color",window.style.theme.accent,function(color) window:SetAccentColor(color) end)
-    colors:ColorPicker("Surface tint",window.style.theme.background,function(color) window:SetSurfaceColor(color) end)
+    local patterns = themes:AddSection("Background", {Collapsible=false})
+    window.patternSelector = patterns:Dropdown("Background style", patternNames, "Solid", function(name)
+        window:SetPattern(name)
+    end)
+    patterns:Label("Choose a background without changing your accent or interface colors.")
+    local glass = themes:AddSection("Glass and motion", {Collapsible=false})
+    glass:Slider("Glass strength",0,100,5,85,function(value) window:SetGlassStrength(value/100) end)
+    glass:Toggle("Animate background",true,function(value) window:SetPatternMotion(value) end)
+    glass:Label("Higher glass strength reveals more of the pattern through cards and buttons. Solid backgrounds remain opaque.")
     local settingsTab = window:AddTab("Settings", "settings", {Dock=true})
     local ui = settingsTab:AddSection("UI", {Collapsible=false})
     local scaleSlider = ui:Slider("UI size",0.25,1,0.05,window.uiScale,function(value) window:SetUIScale(value) end)
@@ -2670,6 +2707,9 @@ function Library:CreateWindow(options: WindowOptions?)
     ui:Toggle("Animations",window.style.animations,function(value) window:SetAnimations(value) end)
     ui:Slider("Animation speed",0.25,2.5,0.25,window.style.animationSpeed,function(value) window:SetAnimationSpeed(value) end)
     ui:Button("Kill Hub","Unload",function() window:RequestClose() end)
+    local colors = settingsTab:AddSection("Appearance")
+    colors:ColorPicker("Accent color",window.style.theme.accent,function(color) window:SetAccentColor(color) end)
+    colors:ColorPicker("Surface tint",window.style.theme.background,function(color) window:SetSurfaceColor(color) end)
     return window
 end
 
