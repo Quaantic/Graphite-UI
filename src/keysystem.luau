@@ -255,14 +255,17 @@ function KeySystem:Open(options)
         for index=1,math.min(#providers,3) do
             local provider=providers[index]
             local caption=type(provider.Label)=="string" and provider.Label or "Provider"
+            local colors={workink=Color3.fromRGB(70,205,134),linkvertise=Color3.fromRGB(255,163,63),lootlabs=Color3.fromRGB(174,111,255)}
+            local glyphs={workink="bolt",linkvertise="accessLink",lootlabs="gift"}
+            local tint=colors[provider.Id] or accent
             local x=17+(index-1)*129
-            actionButton(caption,"accessLink",x,253,122,29,function()
+            actionButton(caption,glyphs[provider.Id] or "accessLink",x,253,122,29,function()
                 if provider.Available~=true then status(provider.Reason or "Provider not configured."); return end
                 externalAction(function()
                     if type(options.OnProvider)=="function" then return options.OnProvider(provider) end
                     return "No provider handler configured."
                 end,"No provider handler configured.")
-            end,nil,accent)
+            end,theme.rail:Lerp(tint,0.16),tint)
         end
     else
         actionButton("GET KEY","accessLink",17,253,185,29,function() externalAction(options.OnGetKey,"No key provider configured.") end,nil,accent)
