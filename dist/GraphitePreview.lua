@@ -2,7 +2,7 @@
 local function buildLibrary()
 -- From Uiverse.io by Cybercom682 - https://uiverse.io/Cybercom682/empty-wolverine-58
 -- MIT License, Copyright (c) Cybercom682
--- UI Library / Graphite V10: standalone, visual-only preview.
+-- UI Library / Graphite V11: standalone, visual-only preview.
 -- Inline single-select / multi-select dropdowns and two-column component lab.
 -- Visual inspiration: https://uiverse.io/adamgiebl/wise-moth-35 (adamgiebl)
 -- Native Luau styling; no CSS or third-party code downloaded.
@@ -349,7 +349,8 @@ local function styleButton(element: TextButton, quiet: boolean?, variant: string
     local sheen = polish(element, 1, 0.90)
     polish(stroke, 1, 0.48)
     local function refresh(animated: boolean)
-        local base = theme.control
+        local tint = element:GetAttribute("GraphiteButtonTint")
+        local base = typeof(tint) == "Color3" and tint or theme.control
         local active = hover or focused or pressed
         local goal = {
             BackgroundColor3 = base:Lerp(pressed and theme.ink or theme.text, pressed and 0.24 or active and 0.10 or 0),
@@ -2999,7 +3000,7 @@ local blue = Color3.fromRGB(125, 180, 255)
 local red = Color3.fromRGB(255, 115, 125)
 
 local window = library:CreateWindow({
-    Title = "UI Library", Subtitle = "Graphite V10 / preview", Mark = symbols.Layers,
+    Title = "UI Library", Subtitle = "Graphite V11 / preview", Mark = symbols.Layers,
     Id = "CustomScriptUIExample", OpenOnLoad = true,
     ToggleKeys = {Enum.KeyCode.RightShift, Enum.KeyCode.RightControl},
     InitialSize = Vector2.new(1000, 620),

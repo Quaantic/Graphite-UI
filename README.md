@@ -1,6 +1,6 @@
 # Graphite UI
 
-A standalone, themeable Luau interface library for UI prototypes, component showcases and authorized Roblox client interfaces. Graphite V10 includes animated controls, searchable navigation, draggable priorities and built-in appearance settings.
+A standalone, themeable Luau interface library for UI prototypes, component showcases and authorized Roblox client interfaces. Graphite V11 includes animated controls, searchable navigation, draggable priorities and built-in appearance settings.
 
 ## Quick start
 
@@ -153,7 +153,7 @@ Identical alerts group into a counter. Drag the title area to move the window, d
 
 ## Optional key screen
 
-The separate [GraphiteKeySystem.lua](dist/GraphiteKeySystem.lua) returns an optional UI module. It provides a fixed centered modal, background dimming and an owned blur effect, touch-friendly scaling, key input and validation feedback. The close button destroys the modal and its blur; closing during validation ignores the pending result. The main interface should be created only in the success callback.
+The separate [GraphiteKeySystem.lua](dist/GraphiteKeySystem.lua) returns an optional UI module. It reuses Graphite's actual component styling, icons and animation engine. The fixed centered modal includes a full-screen dimmer, an owned 3D-world blur effect, animated border and focus glow, touch-friendly scaling, key input and validation feedback. Roblox blur does not blur other ScreenGui interfaces. The close button destroys the modal and its blur; closing during validation ignores the pending result. The main interface should be created only in the success callback.
 
 ```lua
 local KeySystem = assert(loadstring(game:HttpGet(
@@ -169,6 +169,9 @@ KeySystem:Open({
     OnGetKey = function()
         return "Demo key: GRAPHITE-DEMO"
     end,
+    OnDiscord = function()
+        return "Configure your Discord action here."
+    end,
     OnSuccess = function()
         print("Preview accepted")
         -- Create your authorized application UI here.
@@ -176,7 +179,7 @@ KeySystem:Open({
 })
 ```
 
-The standalone [GraphiteKeyPreview.lua](dist/GraphiteKeyPreview.lua) uses the public test key `GRAPHITE-DEMO`. For a production application, supply your own server-backed validator and enforce authorization on the server for protected operations. The client UI is not a security boundary. No credentials or private keys belong in public client code.
+The standalone [GraphiteKeyPreview.lua](dist/GraphiteKeyPreview.lua) uses the public test key `GRAPHITE-DEMO`. The Get Key and Discord buttons invoke optional callbacks `OnGetKey` and `OnDiscord`; no provider or invite is hardcoded. The default access accent is mint green; override `Accent = Color3.fromRGB(...)` if desired. For a production application, supply your own server-backed validator and enforce authorization on the server for protected operations. The client UI is not a security boundary. No credentials or private keys belong in public client code.
 
 ## Repository layout
 
