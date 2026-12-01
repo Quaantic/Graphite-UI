@@ -1,62 +1,177 @@
-# Graphite UI · V8
+# Graphite UI
 
-Standalone, visual-only Luau UI library and component preview. The demo changes only its own controls and temporary UI state. It does not modify gameplay, send remote events, fetch third-party scripts, or require Roblox Studio setup. Use it in an authorized, compatible Roblox client environment.
+A standalone, themeable Luau interface library for UI prototypes, component showcases and authorized Roblox client interfaces. Graphite V8 includes animated controls, searchable navigation, draggable priorities and built-in appearance settings.
 
-## Start here
+## Quick start
 
-- `dist/GraphitePreview.lua`: complete ready-to-run preview; no other file or GitHub account needed.
-- `dist/GraphiteLibrary.lua`: reusable bundled library returning `Library`.
-- `src/library.luau`: core widgets, drag/resize, settings, notifications, search and animation engine.
-- `src/themes.luau`: palette presets and native window-local pattern implementations.
-- `src/showcase.luau`: example controls only; receives a local `library` from the builder.
-- `build.py`: bundles the two distributable files without any external dependencies.
+The bundled library is [dist/GraphiteLibrary.lua](dist/GraphiteLibrary.lua). It returns a library table. For an authorized client environment that supports HTTP loading and `loadstring`, use:
 
-## Automatic library settings
+```lua
+local library = assert(loadstring(game:HttpGet(
+    "https://raw.githubusercontent.com/Quaantic/Graphite-UI/main/dist/GraphiteLibrary.lua"
+)))()
 
-`CreateWindow()` automatically creates **Themes** and **Settings** docked at the bottom. Settings has a **UI** section: UI size (0.25–1.00), Restore size, Change bind, Animations, Animation speed, and Kill Hub (confirmation before destroying only this UI). Reusing `AddTab("Settings")` or `AddTab("Themes")` returns the built-in tab. Drag the title area with mouse or touch. The window fits the viewport, switches to one column on touch-only devices, and starts at scale 0.5 on touch-only devices with a short viewport dimension below 480 pixels; otherwise it starts at 1. Use the circular launcher to reopen on touch devices. Extreme 0.25 scaling can make text and touch targets small. The animation driver interpolates each property independently on Heartbeat, preventing unrelated effects from cancelling one another.
+local window = library:CreateWindow({
+    Title = "My Interface",
+    Subtitle = "Component preview",
+    Id = "MyInterface",
+    Mark = library.Symbols.Layers,
+    OpenOnLoad = true,
+    ToggleKeys = {Enum.KeyCode.RightShift},
+    InitialSize = Vector2.new(850, 530),
+    Animations = true,
+    AnimationSpeed = 1,
+})
 
-## Themes
+local tab = window:AddTab("Home", library.Symbols.Overview)
+local section = tab:AddSection("Examples")
 
-Seven palettes: Graphite, Obsidian, Midnight, Amethyst, Neon Rain, Neo Tokyo and Matrix. Choose Solid, Grid, Neon Rain, Neo Tokyo or Matrix independently. Native Roblox GUI effects approximate the supplied CSS patterns (no browser backdrop-filter or CSS runtime). Background animation is capped at about 24 updates per second, pauses while the window is hidden or animations are disabled, and is disconnected when the UI is destroyed. Patterns are confined to the window. Custom accent and surface tint controls are included.
+section:Button("Test notification", "Show", function()
+    window:Notify({
+        Kind = "Success",
+        Title = "Success",
+        Text = "Hello from Graphite UI!",
+        Duration = 4,
+    })
+end)
 
-## Rebuild after editing
+window:Select(tab)
+```
 
-Install Python 3. In a terminal opened in this folder:
+Only load remote code you trust and have reviewed. The URL follows the main branch; pin a reviewed commit for reproducible builds. If your environment does not support this loader, load the bundled file locally using your environment's supported mechanism. The library requires Roblox client GUI APIs and a local PlayerGui. The built-in Themes and Settings tabs are created automatically.
+
+To explore all components, open [GraphitePreview.lua](dist/GraphitePreview.lua) and run the complete standalone file in a compatible environment. It already includes the library and requires no external downloads. All showcase callbacks affect only temporary UI state.
+
+## Components
+
+Create tabs with `window:AddTab(name, icon, options)` and sections with `tab:AddSection(title, options)`. The optional tab configuration supports `Columns = 1` or `2`; section options include `Collapsible` and `Collapsed`.
+
+```lua
+local controls = window:AddTab("Controls", library.Symbols.Controls)
+local section = controls:AddSection("Preferences")
+
+section:Label("Change the example values below.")
+
+section:Toggle("Show hints", true, function(enabled)
+    print(enabled)
+end)
+
+section:Dropdown("Profile", {"Balanced", "Compact", "Detailed"},
+    "Balanced", function(value)
+        print(value)
+    end)
+
+local selection = section:MultiDropdown("Components",
+    {"Interface", "Animations", "Appearance"},
+    {"Interface"}, function(values)
+        print(table.concat(values, ", "))
+    end)
+
+section:Slider("Intensity", 0, 100, 1, 50, function(value)
+    print(value)
+end)
+
+section:Input("Display name", "", function(value)
+    print(value)
+end)
+
+section:ColorPicker("Accent", Color3.fromRGB(255, 167, 94), function(color)
+    window:SetAccentColor(color)
+end)
+
+local progress = section:Progress("Completion", 40)
+section:Button("Update progress", "Test", function()
+    progress:Set(75)
+end)
+
+local priority = section:Priority("Order",
+    {"Interface", "Animations", "Appearance"}, function(order)
+        print(table.concat(order, " > "))
+    end)
+
+section:Button("Reset order", "Reset", function()
+    priority.Reset()
+end)
+```
+
+| Component | Signature |
+| --- | --- |
+| Label | `Label(text, options?)` |
+| Button | `Button(title, caption, callback, options?)` |
+| Toggle | `Toggle(title, initial, callback, options?)` |
+| Dropdown | `Dropdown(title, values, initial, callback, options?)` |
+| MultiDropdown | `MultiDropdown(title, values, initialValues, callback, options?)` |
+| Slider | `Slider(title, min, max, step, initial, callback, options?)` |
+| Input | `Input(title, initial, callback, options?)` |
+| ColorPicker | `ColorPicker(title, initialColor, callback, options?)` |
+| Priority | `Priority(title, items, callback)` |
+| Progress | `Progress(title, initialPercent)` |
+
+Use colon syntax for section and window methods. The priority handle exposes `priority.Get()` and `priority.Reset()`; the progress handle uses `progress:Set(percent)`. Most interactive controls accept an optional `{Description = "Help text"}` table. See [the showcase source](src/showcase.luau) for additional working examples.
+
+## Themes and automatic settings
+
+Every window includes docked **Themes** and **Settings** tabs. Adding a tab named Themes or Settings returns the existing built-in tab.
+
+- Themes: Graphite, Obsidian, Midnight, Amethyst, Neon Rain, Neo Tokyo, Matrix.
+- Background patterns: Solid, Grid, Neon Rain, Neo Tokyo, Matrix.
+- Custom accent and surface colors; background animation can be disabled independently.
+- Settings / UI: scale from 0.25 to 1, restore size, change toggle bind, animation speed, animation toggle, and confirmed unload (Kill Hub).
+- Mouse and touch dragging, responsive navigation, and a circular reopen launcher. Small touch-only devices start at 0.5 scale when needed; extreme scaling may reduce readability and touch target size.
+
+```lua
+window:SetTheme("Midnight")
+window:SetPattern("Grid")
+window:SetAccentColor(Color3.fromRGB(125, 180, 255))
+window:SetUIScale(0.85)
+window:SetAnimations(true)
+window:SetAnimationSpeed(1.25)
+window:SetToggleKey(Enum.KeyCode.RightShift)
+```
+
+The native GUI patterns approximate the supplied CSS effects without a browser runtime. Their animation pauses while the window is hidden or animations are disabled.
+
+## Notifications and navigation
+
+```lua
+window:Notify({
+    Kind = "Info", -- Success, Info, Warning, Error
+    Title = "Preview",
+    Text = "This is a sample notification.",
+    Duration = 4, -- 0 for a persistent alert
+})
+
+window:SetNotificationPosition("BottomRight")
+window:Search() -- also available with Ctrl + K
+window:SetOpen(false) -- minimize; launcher reopens the UI
+```
+
+Identical alerts group into a counter. Drag the title area to move the window and use the resize grip to resize it.
+
+## Repository layout
+
+| File | Purpose |
+| --- | --- |
+| [src/library.luau](src/library.luau) | Window, widgets, animation engine, search and UI settings |
+| [src/themes.luau](src/themes.luau) | Palettes and procedural background patterns |
+| [src/showcase.luau](src/showcase.luau) | Demonstration of the component API |
+| [dist/GraphiteLibrary.lua](dist/GraphiteLibrary.lua) | Bundled reusable library |
+| [dist/GraphitePreview.lua](dist/GraphitePreview.lua) | Bundled standalone showcase |
+| [build.py](build.py) | Dependency-free Python bundler |
+
+## Development
+
+Edit the files in `src/`, then rebuild the distributions from the repository root with Python 3:
 
 ```sh
 python build.py
 python build.py --check
 ```
 
-Windows users can also use `py build.py`. Edit files in `src/`, not the generated `dist/` files. Commit the sources and both rebuilt files together. The check verifies bundle freshness; it does not execute Luau or test Roblox behavior.
+On Windows, `py build.py` is another option. Commit the source changes and regenerated distribution files together; do not edit generated files by hand.
 
-## GitHub setup (browser, no command line required)
+The build check verifies bundle freshness, not live client behavior. See [TESTING.md](TESTING.md) for runtime verification.
 
-1. Sign into https://github.com and open https://github.com/new.
-2. Name your repository `GraphiteUI`. Start with a **private** repository. Create it without a generated README, license or gitignore.
-3. Extract this ZIP. Inside the extracted `GraphiteUI` folder, upload its contents (including the `src` and `dist` directories, `build.py`, `README.md`, `CREDITS.md`, and `TESTING.md`) to your repository using the empty repository's upload link or **Add file → Upload files**. Preserve the folder structure. Commit the files. If hidden files cannot be uploaded, recreate `.gitignore` separately or omit it.
-4. To test the preview, open `dist/GraphitePreview.lua`, click **Raw**, and save/copy the entire file into your compatible client environment. For a private repository, download while signed in; do not put account tokens in the script.
-5. To make updates, edit `src/` locally, run the two Python commands above, upload changed sources and `dist/` files, then commit. GitHub stores version history. You can also clone the repository with GitHub Desktop, edit locally and push changes.
+## Credits and usage
 
-If you have permission to distribute the original library, you can choose to make your repository public and share the built preview using its GitHub Raw link. A raw URL typically looks like `https://raw.githubusercontent.com/YOUR_USERNAME/GraphiteUI/main/dist/GraphitePreview.lua`; replace the username and branch with your actual values. Do not publish a third-party library without checking its license. The original uploaded library's redistribution license has not been established. The included Uiverse adaptations retain their supplied credits; see CREDITS.md.
-
-Official guidance: https://docs.github.com/en/repositories/creating-and-managing-repositories/creating-a-new-repository and https://docs.github.com/en/repositories/working-with-files/managing-files/adding-a-file-to-a-repository
-
-## Minimal library API example
-
-The bundled library returns a table. Once it is loaded into a local variable `library` in your authorized Luau environment, create a window as follows:
-
-```lua
-local window = library:CreateWindow({Title = "My UI", Animations = true})
-local tab = window:AddTab("Example", library.Symbols.Controls)
-local section = tab:AddSection("Preview")
-section:Button("Demo action", "Test", function()
-    window:Notify({Title = "Success", Text = "UI preview only", Kind = "Success"})
-end)
-```
-
-Themes and Settings are provided automatically. See `src/showcase.luau` for a complete API example.
-
-## Validation status
-
-Build consistency is verified. No Roblox client is available here, so actual rendering, touch behavior, input handling, animation smoothness and performance remain unverified. Use TESTING.md for a client-side checklist.
+See [CREDITS.md](CREDITS.md) for the original library attribution and supplied Uiverse pattern and component credits. The original library's redistribution license has not been established; verify permission before redistributing this derivative. The showcase is UI-only and does not modify gameplay or send gameplay-related remote events. Use the library in authorized environments.
