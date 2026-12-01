@@ -1,6 +1,6 @@
 -- From Uiverse.io by Cybercom682 - https://uiverse.io/Cybercom682/empty-wolverine-58
 -- MIT License, Copyright (c) Cybercom682
--- UI Library / Graphite V9: standalone, visual-only preview.
+-- UI Library / Graphite V10: standalone, visual-only preview.
 -- Inline single-select / multi-select dropdowns and two-column component lab.
 -- Visual inspiration: https://uiverse.io/adamgiebl/wise-moth-35 (adamgiebl)
 -- Native Luau styling; no CSS or third-party code downloaded.
@@ -686,7 +686,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     end)
     self.launcher = create("TextButton", self.gui, {
         Name = "Launcher", Text = "", Size = UDim2.fromOffset(48, 48),
-        AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -16, 0.5, 0),
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -40, 0.5, 0),
         BackgroundColor3 = palette.control, BorderSizePixel = 0,
         AutoButtonColor = false, Visible = false, ZIndex = 30,
     })
@@ -695,7 +695,27 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     local launcherIconName = settings.Mark and iconMasks[settings.Mark] and settings.Mark or "layers"
     local launcherParts = icon(self.launcher, launcherIconName, palette.accent, 18, UDim2.fromOffset(15, 15))
     for _, part in ipairs(launcherParts or {}) do bindAccent(style, part, tintIconPart) end
-    self.launcher.Activated:Connect(function() self:SetOpen(true) end)
+    local launcher = self.launcher
+    launcher.InputBegan:Connect(function(input)
+        local kind = input.UserInputType
+        if self.destroyed or self.pointerDrag or (kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.Touch) then return end
+        local start = Vector2.new(input.Position.X, input.Position.Y)
+        local center = launcher.AbsolutePosition + launcher.AbsoluteSize / 2 - self.viewport.AbsolutePosition
+        local moved = false
+        local drag
+        drag = {input = input, update = function(x, y)
+            local delta = Vector2.new(x, y) - start
+            if not moved and delta.Magnitude < 7 then return end
+            moved = true
+            self:PositionLauncher(center + delta)
+        end, finish = function()
+            if not self.destroyed and drag.released and not moved then self:SetOpen(true) end
+        end}
+        self.pointerDrag = drag
+    end)
+    launcher.Activated:Connect(function(input)
+        if input and input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then self:SetOpen(true) end
+    end)
     self.notifications = frame(self.gui, palette.background, {
         Size = UDim2.new(1, -math.max(0, margin.X) * 2, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundTransparency = 1, ZIndex = 20,
@@ -738,7 +758,9 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         Size = UDim2.new(0, 1, 1, 0), Position = UDim2.fromOffset(179, 0),
     })
     self.body = frame(self.shell, palette.background, { BackgroundTransparency = 1 })
-    self.patternRoot = frame(self.body, palette.background, {Name = "ThemePattern", Position = UDim2.fromOffset(3, 3), Size = UDim2.new(1,-6,1,-6), BackgroundTransparency = 1, ClipsDescendants = true, Visible = false, Active = false})
+    -- Keep procedural patterns inside the rounded shell at all corner radii.
+    local patternInset = math.max(3, math.ceil(16 * style.cornerRadius / 12 * 0.30) + 2)
+    self.patternRoot = frame(self.body, palette.background, {Name = "ThemePattern", Position = UDim2.fromOffset(patternInset, patternInset), Size = UDim2.new(1,-2*patternInset,1,-2*patternInset), BackgroundTransparency = 1, ClipsDescendants = true, Visible = false, Active = false})
     self.glassStrength = 0.85
     self.patternName = "Solid"
     self.title = text(self.body, "TextLabel", "", 18, {
@@ -912,6 +934,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         local drag = self.pointerDrag
         if drag and (input == drag.input or (input.UserInputType == Enum.UserInputType.MouseButton1
             and drag.input.UserInputType == Enum.UserInputType.MouseButton1)) then
+            drag.released = true
             self:ReleasePointer()
         end
         local key = input.KeyCode
@@ -960,10 +983,23 @@ local function fitAxis(viewport: number, preferred: number, minimum: number, max
     return math.round(math.clamp(preferred, lower, upper))
 end
 
+function Window:PositionLauncher(center: Vector2?)
+    if self.destroyed or not self.launcher then return end
+    local size = self.viewport.AbsoluteSize
+    if size.X <= 0 or size.Y <= 0 then return end
+    local p = center or self.launcherCenter or Vector2.new(size.X - 40, size.Y / 2)
+    local margin = 32
+    local x = size.X < 2*margin and size.X/2 or math.clamp(p.X, margin, size.X-margin)
+    local y = size.Y < 2*margin and size.Y/2 or math.clamp(p.Y, margin, size.Y-margin)
+    self.launcher.Position = UDim2.fromOffset(x, y)
+    if center or self.launcherCenter then self.launcherCenter = Vector2.new(x, y) end
+end
+
 function Window:FitWindow()
     if self.destroyed then return end
     local viewport = self.viewport.AbsoluteSize
     if viewport.X <= 0 or viewport.Y <= 0 then return end
+    self:PositionLauncher()
     local scale = self.uiScale
     local width = fitAxis((viewport.X - 24) / scale + 24, self.preferredSize.X, self.minSize.X, self.maxSize.X, self.maximized)
     local height = fitAxis((viewport.Y - 24) / scale + 24, self.preferredSize.Y, self.minSize.Y, self.maxSize.Y, self.maximized)
@@ -1084,6 +1120,11 @@ function Window:SetCornerRadius(radius: number)
     if self.destroyed then return end
     local style = self.style
     style.cornerRadius = bounded(radius, style.cornerRadius, 0, 24)
+    if self.patternRoot then
+        local inset = math.max(3, math.ceil(16 * style.cornerRadius / 12 * 0.30) + 2)
+        self.patternRoot.Position = UDim2.fromOffset(inset, inset)
+        self.patternRoot.Size = UDim2.new(1,-2*inset,1,-2*inset)
+    end
     for corner, baseRadius in pairs(style.corners) do
         if corner.Parent then
             corner.CornerRadius = UDim.new(0, math.round(baseRadius * style.cornerRadius / 12))

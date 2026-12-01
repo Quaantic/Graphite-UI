@@ -1,6 +1,6 @@
 # Graphite UI
 
-A standalone, themeable Luau interface library for UI prototypes, component showcases and authorized Roblox client interfaces. Graphite V8 includes animated controls, searchable navigation, draggable priorities and built-in appearance settings.
+A standalone, themeable Luau interface library for UI prototypes, component showcases and authorized Roblox client interfaces. Graphite V10 includes animated controls, searchable navigation, draggable priorities and built-in appearance settings.
 
 ## Quick start
 
@@ -113,14 +113,17 @@ Use colon syntax for section and window methods. The priority handle exposes `pr
 
 Every window includes docked **Themes** and **Settings** tabs. Adding a tab named Themes or Settings returns the existing built-in tab.
 
-- Themes: Graphite, Obsidian, Midnight, Amethyst, Neon Rain, Neo Tokyo, Matrix.
-- Background patterns: Solid, Grid, Neon Rain, Neo Tokyo, Matrix.
-- Custom accent and surface colors; background animation can be disabled independently.
+- Background themes: Solid, Grid, Neon Rain, Neo Tokyo, Matrix, Starfield, Aurora, Dot Grid and Carbon. Selecting a background preserves accent and surface colors.
+- Adjustable glass strength reveals patterns through cards and controls. Solid stays opaque.
+- Custom accent and surface colors live in Settings / Appearance. Background motion can be disabled independently.
+- Optional color palettes remain available through `SetPalette(name)` (Graphite, Obsidian, Midnight, Amethyst, Neon Rain, Neo Tokyo, Matrix).
 - Settings / UI: scale from 0.25 to 1, restore size, change toggle bind, animation speed, animation toggle, and confirmed unload (Kill Hub).
 - Mouse and touch dragging, responsive navigation, and a circular reopen launcher. Small touch-only devices start at 0.5 scale when needed; extreme scaling may reduce readability and touch target size.
 
 ```lua
-window:SetTheme("Midnight")
+window:SetTheme("Aurora") -- background only
+window:SetGlassStrength(0.85)
+window:SetPalette("Midnight") -- optional independent palette
 window:SetPattern("Grid")
 window:SetAccentColor(Color3.fromRGB(125, 180, 255))
 window:SetUIScale(0.85)
@@ -146,7 +149,34 @@ window:Search() -- also available with Ctrl + K
 window:SetOpen(false) -- minimize; launcher reopens the UI
 ```
 
-Identical alerts group into a counter. Drag the title area to move the window and use the resize grip to resize it.
+Identical alerts group into a counter. Drag the title area to move the window, drag the circular launcher to reposition it, and use the resize grip to resize the window.
+
+## Optional key screen
+
+The separate [GraphiteKeySystem.lua](dist/GraphiteKeySystem.lua) returns an optional UI module. It provides a fixed centered modal, background dimming and an owned blur effect, touch-friendly scaling, key input and validation feedback. The close button destroys the modal and its blur; closing during validation ignores the pending result. The main interface should be created only in the success callback.
+
+```lua
+local KeySystem = assert(loadstring(game:HttpGet(
+    "https://raw.githubusercontent.com/Quaantic/Graphite-UI/main/dist/GraphiteKeySystem.lua"
+)))()
+
+KeySystem:Open({
+    Title = "Graphite Access",
+    Validate = function(key)
+        -- UI-only demonstration; never use this as real access control.
+        return key == "GRAPHITE-DEMO", "Invalid demo key."
+    end,
+    OnGetKey = function()
+        return "Demo key: GRAPHITE-DEMO"
+    end,
+    OnSuccess = function()
+        print("Preview accepted")
+        -- Create your authorized application UI here.
+    end,
+})
+```
+
+The standalone [GraphiteKeyPreview.lua](dist/GraphiteKeyPreview.lua) uses the public test key `GRAPHITE-DEMO`. For a production application, supply your own server-backed validator and enforce authorization on the server for protected operations. The client UI is not a security boundary. No credentials or private keys belong in public client code.
 
 ## Repository layout
 
@@ -157,6 +187,10 @@ Identical alerts group into a counter. Drag the title area to move the window an
 | [src/showcase.luau](src/showcase.luau) | Demonstration of the component API |
 | [dist/GraphiteLibrary.lua](dist/GraphiteLibrary.lua) | Bundled reusable library |
 | [dist/GraphitePreview.lua](dist/GraphitePreview.lua) | Bundled standalone showcase |
+| [src/keysystem.luau](src/keysystem.luau) | Optional key screen source |
+| [src/keypreview.luau](src/keypreview.luau) | Key screen demonstration |
+| [dist/GraphiteKeySystem.lua](dist/GraphiteKeySystem.lua) | Bundled key UI module |
+| [dist/GraphiteKeyPreview.lua](dist/GraphiteKeyPreview.lua) | Standalone key UI preview |
 | [build.py](build.py) | Dependency-free Python bundler |
 
 ## Development

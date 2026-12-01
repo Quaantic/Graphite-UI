@@ -5,7 +5,7 @@ local blue = Color3.fromRGB(125, 180, 255)
 local red = Color3.fromRGB(255, 115, 125)
 
 local window = library:CreateWindow({
-    Title = "UI Library", Subtitle = "Graphite V8 / preview", Mark = symbols.Layers,
+    Title = "UI Library", Subtitle = "Graphite V10 / preview", Mark = symbols.Layers,
     Id = "CustomScriptUIExample", OpenOnLoad = true,
     ToggleKeys = {Enum.KeyCode.RightShift, Enum.KeyCode.RightControl},
     InitialSize = Vector2.new(1000, 620),

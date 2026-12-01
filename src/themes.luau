@@ -23,7 +23,7 @@ local themePresets = {
 themePresets["Neon Rain"] = palette(0x080D17, 0x0B1220, 0x152034, 0x1C2C43, 0x39526F, 0x5CBFFF, "Neon Rain")
 themePresets["Neo Tokyo"] = palette(0x080A15, 0x101023, 0x1A1B32, 0x252640, 0x4C4670, 0xFF86C8, "Neo Tokyo")
 themePresets["Matrix"] = palette(0x080F0B, 0x08130C, 0x112419, 0x1A3022, 0x345744, 0x55E88A, "Matrix")
-local patternNames = {"Solid", "Grid", "Neon Rain", "Neo Tokyo", "Matrix"}
+local patternNames = {"Solid", "Grid", "Neon Rain", "Neo Tokyo", "Matrix", "Starfield", "Aurora", "Dot Grid", "Carbon"}
 local themeNames = {"Graphite", "Obsidian", "Midnight", "Amethyst", "Neon Rain", "Neo Tokyo", "Matrix"}
 
 local function setPalette(owner, colors)
@@ -103,6 +103,45 @@ local function installPattern(owner, name)
                     patternPart(content, color, {Position = UDim2.fromOffset(0,y+offset), Size = UDim2.new(1,0,0,1), BackgroundTransparency = 0.70})
                 end
             end
+        elseif name == "Dot Grid" then
+            for y=15,height,34 do
+                for x=15,width,34 do
+                    local dot=patternPart(content,rgb(0x8090AA),{Size=UDim2.fromOffset(2,2),Position=UDim2.fromOffset(x,y),BackgroundTransparency=0.48})
+                    create("UICorner",dot,{CornerRadius=UDim.new(1,0)})
+                end
+            end
+        elseif name == "Carbon" then
+            for y=0,height,32 do
+                local band=patternPart(content,rgb(0x242832),{Position=UDim2.fromOffset(0,y),Size=UDim2.new(1,0,0,31),BackgroundTransparency=0.24})
+                create("UIGradient",band,{Rotation=0,Color=ColorSequence.new({ColorSequenceKeypoint.new(0,rgb(0x858585)),ColorSequenceKeypoint.new(0.5,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,rgb(0x858585))})})
+            end
+            for x=0,width,32 do patternPart(content,rgb(0x111319),{Position=UDim2.fromOffset(x,0),Size=UDim2.new(0,2,1,0),BackgroundTransparency=0.28}) end
+        elseif name == "Starfield" then
+            local stars={}
+            local rng=Random.new(87)
+            for i=1,math.clamp(math.floor(width*height/4300),25,160) do
+                local size=rng:NextInteger(1,3)
+                local star=patternPart(content,rgb(i%4==0 and 0x9CC7FF or 0xE1E9FF),{Size=UDim2.fromOffset(size,size),Position=UDim2.fromOffset(rng:NextInteger(0,width),rng:NextInteger(0,height)),BackgroundTransparency=0.48})
+                create("UICorner",star,{CornerRadius=UDim.new(1,0)})
+                table.insert(stars,{part=star,phase=rng:NextNumber(0,6.28),speed=rng:NextNumber(0.5,1.5)})
+            end
+            update=function(t)
+                for _,star in ipairs(stars) do star.part.BackgroundTransparency=0.48+0.30*math.sin(t*star.speed+star.phase) end
+            end
+        elseif name == "Aurora" then
+            local bands={}
+            local hues={0x3565B9,0x208D79,0x6741A6,0x267CB4}
+            for i=1,4 do
+                local band=patternPart(content,rgb(hues[i]),{AnchorPoint=Vector2.new(0.5,0.5),Size=UDim2.new(1,0,0.40,0),Position=UDim2.fromScale(0.5,0.12+i*0.17),BackgroundTransparency=0.32})
+                create("UIGradient",band,{Rotation=90,Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(0.35,0.45),NumberSequenceKeypoint.new(0.5,0.05),NumberSequenceKeypoint.new(0.7,0.45),NumberSequenceKeypoint.new(1,1)})})
+                table.insert(bands,band)
+            end
+            update=function(t)
+                for i,band in ipairs(bands) do
+                    band.Position=UDim2.fromScale(0.5,0.12+i*0.17+0.09*math.sin(t*0.25+i))
+                    band.BackgroundColor3=rgb(hues[i]):Lerp(rgb(hues[i%4+1]),0.20+0.16*math.sin(t*0.2+i))
+                end
+            end
         elseif name == "Neon Rain" then
             local streaks = {}
             for x = 0, width, 25 do
@@ -178,7 +217,7 @@ local function installPattern(owner, name)
             if not owner.destroyed and owner.patternName==name then rebuild() end
         end)
     end)
-    if name ~= "Grid" then
+    if name ~= "Grid" and name ~= "Dot Grid" and name ~= "Carbon" then
         local accumulated=0
         owner.patternConnection=RunService.Heartbeat:Connect(function(dt)
             if owner.destroyed or not owner.isOpen or not owner.style.animations or owner.patternMotion==false then return end
