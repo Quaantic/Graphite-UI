@@ -5,7 +5,7 @@ local blue = Color3.fromRGB(125, 180, 255)
 local red = Color3.fromRGB(255, 115, 125)
 
 local window = library:CreateWindow({
-    Title = "UI Library", Subtitle = "Graphite V11 / preview", Mark = symbols.Layers,
+    Title = "UI Library", Subtitle = "Graphite V12 / preview", Mark = symbols.Layers,
     Id = "CustomScriptUIExample", OpenOnLoad = true,
     ToggleKeys = {Enum.KeyCode.RightShift, Enum.KeyCode.RightControl},
     InitialSize = Vector2.new(1000, 620),
@@ -23,7 +23,8 @@ local window = library:CreateWindow({
 local overview = window:AddTab("Overview", symbols.Overview, {Columns = 1})
 local controls = window:AddTab("Controls", symbols.Controls)
 local feedback = window:AddTab("Feedback", symbols.Notice)
-local priorities = window:AddTab("Priority", symbols.Layers, {Columns = 1})
+local priorities = window:AddTab("Priority", symbols.Priority, {Columns = 1})
+local iconTab = window:AddTab("Icons", symbols.Sparkles, {Columns = 1})
 local themes = window:AddTab("Themes", symbols.Layers, {Dock = true})
 local settings = window:AddTab("Settings", symbols.Settings, {Dock = true})
 
@@ -148,6 +149,13 @@ interface:Toggle("Show tab bar", true, function(value) window:SetTabBarVisible(v
 interface:Button("Maximize window", "Maximize", function() window:SetMaximized(true) end)
 interface:Button("Minimize", "Hide", function() window:SetOpen(false) end)
 interface:Button("Search", "Open", function() window:Search() end)
+local iconSection = iconTab:AddSection("Icon catalog", {Collapsible=false})
+local chosenIcon = "star"
+iconSection:Label("Choose any native glyph, then preview it in a notification.")
+iconSection:Dropdown("Icon", library.IconNames, chosenIcon, function(value) chosenIcon = value end)
+iconSection:Button("Preview icon", "Show", function()
+    window:Notify({Kind="Info",Title="Icon preview",Text=chosenIcon,Icon=chosenIcon})
+end)
 window:Select(controls)
 notify("Showcase ready", "Try single and multiple selections.", accent)
 

@@ -1,6 +1,6 @@
 # Graphite UI
 
-A standalone, themeable Luau interface library for UI prototypes, component showcases and authorized Roblox client interfaces. Graphite V11 includes animated controls, searchable navigation, draggable priorities and built-in appearance settings.
+A standalone, themeable Luau interface library for UI prototypes, component showcases and authorized Roblox client interfaces. Graphite V12 includes animated controls, searchable navigation, draggable priorities and built-in appearance settings.
 
 ## Quick start
 
@@ -41,6 +41,21 @@ window:Select(tab)
 Only load remote code you trust and have reviewed. The URL follows the main branch; pin a reviewed commit for reproducible builds. If your environment does not support this loader, load the bundled file locally using your environment's supported mechanism. The library requires Roblox client GUI APIs and a local PlayerGui. The built-in Themes and Settings tabs are created automatically.
 
 To explore all components, open [GraphitePreview.lua](dist/GraphitePreview.lua) and run the complete standalone file in a compatible environment. It already includes the library and requires no external downloads. All showcase callbacks affect only temporary UI state.
+
+## Icons
+
+Graphite includes 67 native glyphs. Use icon names (case, spaces and hyphens are normalized), or `library.Symbols`. Existing names remain compatible. `library.IconNames` lists all canonical names.
+
+```lua
+window:AddTab("Collection", library.Symbols.Inventory)
+window:AddTab("Challenges", "trophy")
+window:AddTab("Explore", "map")
+window:Notify({Kind="Info", Title="Icon example", Text="Ready", Icon="star"})
+```
+
+Available names: `alert`, `bolt`, `bookmark`, `box`, `calendar`, `cards`, `cart`, `chart`, `chat`, `check`, `chevron`, `clock`, `close`, `code`, `coin`, `compass`, `controls`, `crown`, `download`, `eye`, `file`, `flag`, `flame`, `folder`, `gamepad`, `gift`, `heart`, `info`, `inventory`, `key`, `layers`, `leaf`, `link`, `list`, `lock`, `mail`, `map`, `minus`, `monitor`, `notice`, `overview`, `palette`, `pause`, `phone`, `pin`, `play`, `plus`, `priority`, `resize`, `search`, `settings`, `shield`, `shop`, `sidebar`, `sort`, `sparkles`, `sprout`, `star`, `swords`, `target`, `teleport`, `terminal`, `trophy`, `upload`, `user`, `users`, `webhook`.
+
+The showcase's **Icons** tab previews any glyph in a notification. No external icon service is required.
 
 ## Components
 
@@ -179,7 +194,7 @@ KeySystem:Open({
 })
 ```
 
-The standalone [GraphiteKeyPreview.lua](dist/GraphiteKeyPreview.lua) uses the public test key `GRAPHITE-DEMO`. The Get Key and Discord buttons invoke optional callbacks `OnGetKey` and `OnDiscord`; no provider or invite is hardcoded. The default access accent is mint green; override `Accent = Color3.fromRGB(...)` if desired. For a production application, supply your own server-backed validator and enforce authorization on the server for protected operations. The client UI is not a security boundary. No credentials or private keys belong in public client code.
+The standalone [GraphiteKeyPreview.lua](dist/GraphiteKeyPreview.lua) uses the public test key `GRAPHITE-DEMO`. The Get Key and Discord buttons invoke optional callbacks `OnGetKey` and `OnDiscord`; no provider or invite is hardcoded. The default access accent is Graphite orange; override `Accent = Color3.fromRGB(...)` if desired. For a production application, supply your own server-backed validator and enforce authorization on the server for protected operations. The client UI is not a security boundary. No credentials or private keys belong in public client code.
 
 ## Repository layout
 

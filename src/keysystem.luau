@@ -1,4 +1,4 @@
--- Graphite Access V11. Uses the same native Graphite component primitives.
+-- Graphite Access V12. Uses the same native Graphite component primitives.
 -- The build prepends the shared styling, icons and motion engine from library.luau.
 -- This is presentation only; enforce protected operations on an authoritative server.
 iconMasks.accessKey = "0000000000000000000000000000000000000000000000000000028bb82000000000000000008ffffff80000000000000008fe6226ef800000000000002fe100001ef20000000000008f60000006f8000000000000bf20000002fb000000000000bf20000002fb0000000000008f60000006f80000000000002fe100001ef200000000000008fe6226efd1001ba0000000008ffffffdfc11cfb000000000028bb821cfccfc1000000000000000001cffc101ba0000000000000001cfc11cfb00000000000000001cfccfc1000000000000000001cffc100000000000000000001cfc1000000000000000000001cfc1000000000000000000001cf600000000000000000000016100000000000000000000000000000000000000000000000000"
@@ -20,15 +20,15 @@ function KeySystem:Open(options)
     local previous = parent:FindFirstChild(id)
     if previous then previous:Destroy() end
 
-    local accent = options.Accent or Color3.fromRGB(91, 218, 167)
+    local accent = options.Accent or Color3.fromRGB(255, 167, 94)
     local theme = table.clone(defaultTheme)
     theme.accent = accent
-    theme.background = Color3.fromRGB(14, 17, 18)
-    theme.card = Color3.fromRGB(21, 25, 26)
-    theme.rail = Color3.fromRGB(12, 17, 18)
-    theme.control = Color3.fromRGB(28, 33, 35)
-    theme.line = Color3.fromRGB(61, 73, 76)
-    theme.ink = Color3.fromRGB(9, 13, 14)
+    theme.background = Color3.fromRGB(17, 17, 19)
+    theme.card = Color3.fromRGB(24, 24, 26)
+    theme.rail = Color3.fromRGB(14, 14, 16)
+    theme.control = Color3.fromRGB(29, 29, 31)
+    theme.line = Color3.fromRGB(67, 65, 65)
+    theme.ink = Color3.fromRGB(12, 11, 11)
     theme.accentSurface = theme.rail:Lerp(accent, 0.15)
     local style = {
         theme = theme, font = Enum.Font.GothamMedium, textScale = 1,
@@ -65,11 +65,11 @@ function KeySystem:Open(options)
     rim.Transparency=0.34
     local rimGradient = rim:FindFirstChildWhichIsA("UIGradient")
     rimGradient.Color=ColorSequence.new({
-        ColorSequenceKeypoint.new(0,Color3.fromRGB(73,87,89)),
+        ColorSequenceKeypoint.new(0,Color3.fromRGB(85,85,85)),
         ColorSequenceKeypoint.new(0.32,Color3.new(1,1,1)),
-        ColorSequenceKeypoint.new(0.52,Color3.fromRGB(180,235,212)),
-        ColorSequenceKeypoint.new(0.72,Color3.fromRGB(56,70,72)),
-        ColorSequenceKeypoint.new(1,Color3.fromRGB(73,87,89)),
+        ColorSequenceKeypoint.new(0.52,Color3.fromRGB(235,235,235)),
+        ColorSequenceKeypoint.new(0.72,Color3.fromRGB(65,65,65)),
+        ColorSequenceKeypoint.new(1,Color3.fromRGB(85,85,85)),
     })
     local scale=create("UIScale",panel,{Scale=1})
     local closed,busy,opening=false,false,true
@@ -159,7 +159,13 @@ function KeySystem:Open(options)
     local padding=input:FindFirstChildWhichIsA("UIPadding")
     padding.PaddingLeft=UDim.new(0,38)
     padding.PaddingRight=UDim.new(0,12)
-    local keyParts=icon(input,"accessKey",theme.muted,19,UDim2.fromOffset(12,11))
+    -- A sibling glyph is not moved by the TextBox UIPadding.
+    local iconSlot=frame(panel,theme.rail,{
+        Name="KeyGlyph",Position=UDim2.fromOffset(29,161),
+        Size=UDim2.fromOffset(19,19),BackgroundTransparency=1,
+        Active=false,ZIndex=input.ZIndex+1,
+    })
+    local keyParts=icon(iconSlot,"accessKey",theme.muted,19,UDim2.fromOffset(0,0))
     local inputEdge=input:FindFirstChildWhichIsA("UIStroke")
     local inputHalo=create("UIStroke",input,{Color=accent,Thickness=4,Transparency=1,ApplyStrokeMode=Enum.ApplyStrokeMode.Border})
     local function focusGlow(focused)
