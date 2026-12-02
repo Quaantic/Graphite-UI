@@ -1,0 +1,35 @@
+{
+  "main": [
+    "src/main/core/Primitives.luau",
+    "src/main/assets/Icons.luau",
+    "src/main/core/Motion.luau",
+    "src/main/components/Styling.luau",
+    "src/main/core/Types.luau",
+    "src/main/appearance/Themes.luau",
+    "src/main/config/Storage.luau",
+    "src/main/components/Tooltip.luau",
+    "src/main/window/Constructor.luau",
+    "src/main/window/Lifecycle.luau",
+    "src/main/window/Session.luau",
+    "src/main/appearance/Appearance.luau",
+    "src/main/components/Notifications.luau",
+    "src/main/window/Navigation.luau",
+    "src/main/components/Basic.luau",
+    "src/main/components/Dropdown.luau",
+    "src/main/components/Slider.luau",
+    "src/main/components/ColorPicker.luau",
+    "src/main/components/PriorityProgress.luau",
+    "src/main/Library.luau"
+  ],
+  "key": [
+    "src/key/core/Primitives.luau",
+    "src/key/assets/Icons.luau",
+    "src/key/core/Motion.luau",
+    "src/key/components/Styling.luau",
+    "src/key/assets/AccessIcons.luau",
+    "src/key/components/Notifications.luau",
+    "src/key/components/PlayerAndChangelog.luau",
+    "src/key/KeySystem.luau",
+    "src/key/UpdateLog.luau"
+  ]
+}

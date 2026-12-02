@@ -1,6 +1,6 @@
 # Graphite UI
 
-A standalone, themeable Luau interface library for UI prototypes, component showcases and authorized Roblox client interfaces. Graphite V12 includes animated controls, searchable navigation, draggable priorities and built-in appearance settings.
+A standalone, themeable Luau interface library for UI prototypes, component showcases and authorized Roblox client interfaces. Graphite includes animated controls, searchable navigation, draggable priorities and built-in appearance settings.
 
 ## Quick start
 
@@ -122,21 +122,21 @@ end)
 | Priority | `Priority(title, items, callback)` |
 | Progress | `Progress(title, initialPercent)` |
 
-Use colon syntax for section and window methods. The priority handle exposes `priority.Get()` and `priority.Reset()`; the progress handle uses `progress:Set(percent)`. Most interactive controls accept an optional `{Description = "Help text"}` table. See [the showcase source](src/showcase.luau) for additional working examples.
+Use colon syntax for section and window methods. The priority handle exposes `priority.Get()` and `priority.Reset()`; the progress handle uses `progress:Set(percent)`. Most interactive controls accept an optional `{Description = "Help text"}` table. See [the showcase source](examples/MainPreview.luau) for additional working examples.
 
 ## Themes and automatic settings
 
 Every window includes docked **Themes** and **Settings** tabs. Adding a tab named Themes or Settings returns the existing built-in tab.
 
-- Background themes: Solid, Grid, Neon Rain, Neo Tokyo, Matrix, Starfield, Aurora, Dot Grid and Carbon. Selecting a background preserves accent and surface colors.
+- Background patterns: Solid, Aurora, Starfield, Prism, Tidal, Ember, Dunes, Pulse Grid, Neon Rain, Neo Tokyo, Matrix, Grid, Dot Grid and Carbon. Use SetPattern to choose a background while preserving the selected theme colors.
 - Adjustable glass strength reveals patterns through cards and controls. Solid stays opaque.
 - Custom accent and surface colors live in Settings / Appearance. Background motion can be disabled independently.
-- Optional color palettes remain available through `SetPalette(name)` (Graphite, Obsidian, Midnight, Amethyst, Neon Rain, Neo Tokyo, Matrix).
+- Matching color palettes remain available through `SetPalette(name)` (Graphite, Obsidian, Midnight, Amethyst, Neon Rain, Neo Tokyo, Matrix).
 - Settings / UI: scale from 0.25 to 1, restore size, change toggle bind, animation speed, animation toggle, and confirmed unload (Kill Hub).
 - Mouse and touch dragging, responsive navigation, and a circular reopen launcher. Small touch-only devices start at 0.5 scale when needed; extreme scaling may reduce readability and touch target size.
 
 ```lua
-window:SetTheme("Aurora") -- background only
+window:SetTheme("Aurora") -- theme preset (colors and matching background)
 window:SetGlassStrength(0.85)
 window:SetPalette("Midnight") -- optional independent palette
 window:SetPattern("Grid")
@@ -168,7 +168,7 @@ Identical alerts group into a counter. Drag the title area to move the window, d
 
 ## Optional key screen
 
-The separate [GraphiteKeySystem.lua](dist/GraphiteKeySystem.lua) returns an optional UI module. It reuses Graphite's actual component styling, icons and animation engine. The fixed centered modal includes a full-screen dimmer, an owned 3D-world blur effect, animated border and focus glow, touch-friendly scaling, key input and validation feedback. Roblox blur does not blur other ScreenGui interfaces. The close button destroys the modal and its blur; closing during validation ignores the pending result. The main interface should be created only in the success callback.
+The separate [GraphiteKeySystem.lua](dist/GraphiteKeySystem.lua) returns an optional UI module. It includes its own compatible styling, icons and animation engine from the updated KeyLib source. The fixed centered modal includes a full-screen dimmer, an owned 3D-world blur effect, animated border and focus glow, touch-friendly scaling, key input and validation feedback. Roblox blur does not blur other ScreenGui interfaces. Close hides the key modal and may show its reopen launcher; use the returned handle's Destroy() for full cleanup. Closing during validation ignores the pending result. The main interface should be created only in the success callback.
 
 ```lua
 local KeySystem = assert(loadstring(game:HttpGet(
@@ -198,18 +198,30 @@ The standalone [GraphiteKeyPreview.lua](dist/GraphiteKeyPreview.lua) uses the pu
 
 ## Repository layout
 
-| File | Purpose |
-| --- | --- |
-| [src/library.luau](src/library.luau) | Window, widgets, animation engine, search and UI settings |
-| [src/themes.luau](src/themes.luau) | Palettes and procedural background patterns |
-| [src/showcase.luau](src/showcase.luau) | Demonstration of the component API |
-| [dist/GraphiteLibrary.lua](dist/GraphiteLibrary.lua) | Bundled reusable library |
-| [dist/GraphitePreview.lua](dist/GraphitePreview.lua) | Bundled standalone showcase |
-| [src/keysystem.luau](src/keysystem.luau) | Optional key screen source |
-| [src/keypreview.luau](src/keypreview.luau) | Key screen demonstration |
-| [dist/GraphiteKeySystem.lua](dist/GraphiteKeySystem.lua) | Bundled key UI module |
-| [dist/GraphiteKeyPreview.lua](dist/GraphiteKeyPreview.lua) | Standalone key UI preview |
-| [build.py](build.py) | Dependency-free Python bundler |
+```text
+src/
+  main/
+    core/         Primitives, types, motion
+    assets/       Native glyphs
+    appearance/   Themes, backgrounds, appearance setters
+    config/       Settings storage
+    window/       Constructor, lifecycle, session, navigation
+    components/   Controls, selectors, notifications and tooltips
+    Library.luau  Public API and automatic settings tabs
+  key/
+    core/         Key UI primitives and animation
+    assets/       Icons, access-specific glyphs
+    components/   Styling, notifications, player and changelog
+    KeySystem.luau
+    UpdateLog.luau
+  manifest.json   Ordered build inputs
+examples/         MainPreview and KeyPreview
+dist/             Four generated standalone files
+docs/             Key system configuration guide
+build.py          Dependency-free build and freshness check
+```
+
+Each source fragment is assembled in manifest order into one lexical scope. Fragments are not independently loadable Roblox ModuleScripts; use the files in dist/ for standalone execution or local ModuleScript installation. The two bundles deliberately retain their separate primitive implementations from the supplied sources, avoiding a styling regression caused by forcing them into a shared implementation.
 
 ## Development
 
@@ -246,3 +258,9 @@ end,
 ```
 
 Existing callers that omit `Providers` keep their existing Get Key/Discord callbacks. Availability is presentation only; validate completion and license issuance on the application server.
+
+## Updated player panel and changelog
+
+The Player card includes user ID, input device, executor/runtime label and opening time. The label is optional (`Executor = "Preview runtime"`); otherwise the UI tries locally available name getters and falls back to Unknown or Roblox Studio. It is informational only, not stored, transmitted, or used for authorization.
+
+Changelog accepts an ordered array of releases, each with Version, optional Date and Changes. A divider appears between versions by default; set ChangelogSeparators = false to hide dividers. Entries wrap and the vertical canvas grows automatically. See [the Key System guide](docs/KeySystem.md) for a full example, callbacks and lifecycle.

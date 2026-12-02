@@ -5,12 +5,12 @@
 -- Inline single-select / multi-select dropdowns and two-column component lab.
 -- Visual inspiration: https://uiverse.io/adamgiebl/wise-moth-35 (adamgiebl)
 -- Native Luau styling; no CSS or third-party code downloaded.
--- No network requests, remote events, gameplay changes, or persistent storage.
 -- Controls change only this interface and temporary example values.
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local TextService = game:GetService("TextService")
+local GuiService = game:GetService("GuiService")
 
 local defaultTheme = {
     background = Color3.fromRGB(22, 22, 23),
@@ -50,7 +50,11 @@ end
 local function round(parent: Instance, radius: number)
     local style = styleFor(parent)
     local corner = create("UICorner", parent, { CornerRadius = UDim.new(0, math.round(radius * style.cornerRadius / 12)) })
-    if style.corners then style.corners[corner] = radius end
+    if style.corners then
+        style.corners[corner] = radius
+        corner.Destroying:Once(function() style.corners[corner] = nil end)
+    end
+    return corner
 end
 
 -- Neutral multipliers keep all gradients compatible with custom theme colors.
@@ -77,6 +81,24 @@ local function surface(parent: Instance)
     return outline(parent)
 end
 
+local uiFontNames = {"Default", "Builder Sans", "Gotham", "Source Sans", "Arial", "Nunito", "Roboto Mono"}
+local uiFonts = {
+    ["Builder Sans"] = {regular = Enum.Font.BuilderSans, strong = Enum.Font.BuilderSansBold},
+    Gotham = {regular = Enum.Font.GothamMedium, strong = Enum.Font.GothamBold},
+    ["Source Sans"] = {regular = Enum.Font.SourceSans, strong = Enum.Font.SourceSansBold},
+    Arial = {regular = Enum.Font.Arial, strong = Enum.Font.ArialBold},
+    Nunito = {regular = Enum.Font.Nunito, strong = Enum.Font.Nunito},
+    ["Roboto Mono"] = {regular = Enum.Font.RobotoMono, strong = Enum.Font.RobotoMono},
+}
+
+local function fontForRole(style, role: string)
+    local selected = uiFonts[style.fontChoice or "Default"]
+    if selected then return role == "Bold" and selected.strong or selected.regular end
+    if role == "Bold" then return Enum.Font.GothamBold end
+    if role == "Medium" then return Enum.Font.GothamMedium end
+    return style.font
+end
+
 local function text(parent: Instance, className: string, value: string, size: number, props: Properties?)
     local style = styleFor(parent)
     local properties: Properties = {
@@ -89,13 +111,30 @@ local function text(parent: Instance, className: string, value: string, size: nu
         BorderSizePixel = 0,
     }
     for key, setting in pairs(props or {}) do properties[key] = setting end
-    return create(className, parent, properties)
+    local explicit = props and props.Font
+    local role
+    if not explicit then
+        role = "Body"
+    elseif explicit == Enum.Font.GothamBold then
+        role = "Bold"
+    elseif explicit == Enum.Font.GothamMedium then
+        role = "Medium"
+    end
+    if role then properties.Font = fontForRole(style, role) end
+    local object = create(className, parent, properties)
+    if role then object:SetAttribute("GraphiteFontRole", role) end
+    return object
 end
 
 local function frame(parent: Instance, color: Color3, props: Properties?)
     local properties: Properties = { BackgroundColor3 = color, BorderSizePixel = 0 }
     for key, setting in pairs(props or {}) do properties[key] = setting end
     return create("Frame", parent, properties)
+end
+
+local function scrollingFrame(parent: Instance, properties: Properties)
+    properties.ScrollBarImageColor3 = styleFor(parent).theme.line
+    return create("ScrollingFrame", parent, properties)
 end
 
 local iconMasks = {
@@ -252,7 +291,10 @@ local function tintIcon(parts, color: Color3)
     for _, part in ipairs(parts) do tintIconPart(part, color) end
 end
 
-local function bindAccent(style, object: GuiObject, apply)
+local function bindAccent(style, object: Instance, apply)
+    if not style.accentBindings[object] then
+        object.Destroying:Once(function() style.accentBindings[object] = nil end)
+    end
     style.accentBindings[object] = apply
 end
 
@@ -328,7 +370,7 @@ local function startMotion()
                 else
                     channel.elapsed += dt
                     local alpha = channel.style.animations == false and 1 or math.clamp(channel.elapsed / channel.duration, 0, 1)
-                    local eased = TweenService:GetValue(alpha, channel.easing, Enum.EasingDirection.Out)
+                    local eased = TweenService:GetValue(alpha, channel.easing, channel.direction)
                     local ok = pcall(function()
                         (target :: any)[key] = alpha >= 1 and channel.goal or interpolate(channel.from, channel.goal, eased)
                     end)
@@ -348,7 +390,7 @@ local function startMotion()
         for _, callback in ipairs(callbacks) do callback() end
     end)
 end
-local function animate(target: Instance, duration: number, properties: Properties, easing: Enum.EasingStyle?, finished: (() -> ())?)
+local function animate(target: Instance, duration: number, properties: Properties, easing: Enum.EasingStyle?, finished: (() -> ())?, direction: Enum.EasingDirection?)
     if not target.Parent then return end
     local style = styleFor(target)
     local channels = runningTweens[target]
@@ -371,7 +413,8 @@ local function animate(target: Instance, duration: number, properties: Propertie
             batch.remaining += 1
             channels[key] = {from = from, goal = goal, elapsed = 0,
                 duration = math.max(0.001, duration / (style.animationSpeed or 1)),
-                easing = easing or Enum.EasingStyle.Quart, style = style, batch = batch}
+                easing = easing or Enum.EasingStyle.Cubic, direction = direction or Enum.EasingDirection.Out,
+                style = style, batch = batch}
         end
     end
     if batch.remaining == 0 then
@@ -510,6 +553,9 @@ type WindowOptions = {
     Title: string?,
     Subtitle: string?,
     Mark: string?,
+    Logo: string?,
+    LogoShape: ("Circle" | "Rounded")?,
+    LogoCornerRadius: number?,
     Id: string?,
     OpenOnLoad: boolean?,
     ToggleKeys: {Enum.KeyCode}?,
@@ -529,9 +575,22 @@ type WindowOptions = {
     WindowPosition: UDim2?,
     DisplayOrder: number?,
     LauncherText: string?,
+    LauncherImage: string?,
+    LauncherShape: ("Circle" | "Rounded")?,
+    LauncherCornerRadius: number?,
     Animations: boolean?,
     AnimationSpeed: number?,
     Notifications: NotificationSettings?,
+    SaveSettings: boolean?,
+    SettingsFolder: string?,
+    SettingsId: string?,
+    SettingsStorage: {Read: (string) -> string?, Write: (string, string) -> boolean?}?,
+    ShowLauncher: boolean?,
+    AutoHide: boolean?,
+    CompactText: boolean?,
+    AutoExecuteOnTeleport: boolean?,
+    AutoRejoin: boolean?,
+    TeleportScript: string?,
 }
 
 type NotificationOptions = {
@@ -546,9 +605,9 @@ type NotificationOptions = {
     Dismissible: boolean?,
 }
 
-type LabelOptions = { Color: Color3?, RichText: boolean? }
+type LabelOptions = { Color: Color3?, Accent: boolean?, RichText: boolean? }
 type TabOptions = { Columns: number?, Dock: boolean? }
-type ControlOptions = { Description: string?, Variant: string? }
+type ControlOptions = { Description: string?, Variant: string?, SaveKey: string?, AllowEmpty: boolean?, Placeholder: string? }
 type SectionOptions = { Collapsible: boolean?, Collapsed: boolean? }
 type ListEntry = { title: string, action: Action, subtitle: string?, glyph: string? }
 
@@ -584,8 +643,33 @@ local themePresets = {
 themePresets["Neon Rain"] = palette(0x080D17, 0x0B1220, 0x152034, 0x1C2C43, 0x39526F, 0x5CBFFF, "Neon Rain")
 themePresets["Neo Tokyo"] = palette(0x080A15, 0x101023, 0x1A1B32, 0x252640, 0x4C4670, 0xFF86C8, "Neo Tokyo")
 themePresets["Matrix"] = palette(0x080F0B, 0x08130C, 0x112419, 0x1A3022, 0x345744, 0x55E88A, "Matrix")
-local patternNames = {"Solid", "Grid", "Neon Rain", "Neo Tokyo", "Matrix", "Starfield", "Aurora", "Dot Grid", "Carbon"}
-local themeNames = {"Graphite", "Obsidian", "Midnight", "Amethyst", "Neon Rain", "Neo Tokyo", "Matrix"}
+themePresets["Starfield"] = palette(0x111B32, 0x10192D, 0x1C2A48, 0x2A3A5E, 0x506791, 0xA7C8FF, "Starfield")
+themePresets["Aurora"] = palette(0x102523, 0x10201F, 0x183630, 0x24483F, 0x436E66, 0x7EF4C8, "Aurora")
+themePresets["Prism"] = palette(0x141A35, 0x10162F, 0x222B48, 0x32385B, 0x626B9E, 0xBDC0FF, "Prism")
+themePresets["Ember"] = palette(0x251819, 0x1C1315, 0x342123, 0x452A2B, 0x774E48, 0xFFAD78, "Ember")
+themePresets["Tidal"] = palette(0x0C202C, 0x0C1A25, 0x173040, 0x214252, 0x456E82, 0x83DEEF, "Tidal")
+themePresets["Dunes"] = palette(0x231D20, 0x1B171A, 0x33282C, 0x483640, 0x7C5D68, 0xEFC0A0, "Dunes")
+themePresets["Pulse Grid"] = palette(0x101C24, 0x0D161E, 0x1B303A, 0x29434E, 0x4C7480, 0x88F2DB, "Pulse Grid")
+local patternNames = {"Solid", "Aurora", "Starfield", "Prism", "Tidal", "Ember", "Dunes", "Pulse Grid", "Neon Rain", "Neo Tokyo", "Matrix", "Grid", "Dot Grid", "Carbon"}
+local themeNames = {"Graphite", "Obsidian", "Midnight", "Amethyst", "Aurora", "Starfield", "Prism", "Tidal", "Ember", "Dunes", "Pulse Grid", "Neon Rain", "Neo Tokyo", "Matrix"}
+
+local patternColors = {
+    Grid = {0x0B111A, 0x23313B}, ["Dot Grid"] = {0x101522, 0x25324B}, Carbon = {0x14151B, 0x292D3C},
+    ["Neon Rain"] = {0x081429, 0x184361}, ["Neo Tokyo"] = {0x17132D, 0x45264D}, Matrix = {0x091C15, 0x15452E},
+    Starfield = {0x11122D, 0x293951}, Aurora = {0x132238, 0x295449}, Prism = {0x242752, 0x492C5C},
+    Tidal = {0x0A2638, 0x185B6B}, Ember = {0x2B181D, 0x643527}, Dunes = {0x3C2C3F, 0x684939},
+    ["Pulse Grid"] = {0x121E2C, 0x27474A},
+}
+
+local ambientLights = {
+    Aurora = {{0x4384D1, -0.30, -0.22, 0.95, 0.78, 0.29, 26}, {0x45D4AD, 0.20, -0.03, 1.10, 0.83, 0.40, 114}, {0x6565C3, 0.12, 0.32, 0.85, 0.71, 0.30, -42}},
+    Starfield = {{0x3F5199, -0.19, -0.24, 0.95, 0.88, 0.33, 70}, {0x634E8F, 0.32, 0.28, 0.83, 0.70, 0.26, 115}},
+    Prism = {{0x695CD4, -0.31, -0.22, 0.94, 0.74, 0.42, 64}, {0x299DB6, 0.25, -0.02, 0.92, 0.86, 0.34, 108}, {0xB15FBA, 0.11, 0.37, 0.95, 0.68, 0.34, -115}},
+    Tidal = {{0x227B9A, -0.25, -0.13, 0.90, 0.80, 0.34, 101}, {0x38BAAE, 0.30, 0.12, 0.98, 0.82, 0.32, 76}, {0x3B68B3, 0.05, 0.36, 0.90, 0.67, 0.26, 121}},
+    Ember = {{0xB44C36, -0.22, 0.22, 1.04, 0.86, 0.44, 101}, {0xE28A55, 0.30, 0.38, 0.94, 0.81, 0.33, 112}},
+    Dunes = {{0x82537E, -0.30, -0.27, 1.02, 0.79, 0.32, 84}, {0xAE6C5C, 0.06, 0.11, 1.08, 0.80, 0.33, 104}, {0xDF9D67, 0.34, 0.36, 0.92, 0.78, 0.36, 105}},
+    ["Pulse Grid"] = {{0x77E8CF, -0.18, 0.01, 0.86, 1.00, 0.28, 6}, {0x378DAD, 0.27, 0.23, 0.94, 0.90, 0.22, 116}},
+}
 
 local function setPalette(owner, colors)
     local theme = owner.style.theme
@@ -598,6 +682,7 @@ local function setPalette(owner, colors)
     theme.accentSurface = theme.rail:Lerp(nextAccent, 0.14)
     -- Preserve notification colors, swatches, pattern objects, and explicit custom colors.
     for _, object in ipairs(owner.gui:GetDescendants()) do
+        if object:IsA("ScrollingFrame") then object.ScrollBarImageColor3 = theme.line end
         if (object:IsA("GuiObject") or object:IsA("UIStroke")) and not object:GetAttribute("CustomColor") then
             local property = object:IsA("UIStroke") and "Color" or "BackgroundColor3"
             for _, role in ipairs(roles) do
@@ -609,9 +694,9 @@ local function setPalette(owner, colors)
         end
     end
     owner:SetAccentColor(nextAccent, theme.accentSurface)
-    for _, tab in ipairs(owner.tabs) do
-        if tab ~= owner.active then animate(tab.button, 0, {BackgroundColor3 = theme.rail}) end
-    end
+    if owner.patternShade then owner.patternShade.BackgroundColor3 = theme.background end
+    for _, edge in ipairs(owner.patternEdges) do edge.BackgroundColor3 = theme.background end
+    if owner.refreshPatternPalette then owner.refreshPatternPalette() end
 end
 
 local kana = {"ア","イ","ウ","エ","オ","カ","キ","ク","ケ","コ","サ","シ","ス","セ","ソ","タ","チ","ツ","テ","ト","ナ","ニ","ヌ","ネ","ノ","ハ","ヒ","フ","ヘ","ホ","マ","ミ","ム","メ","モ","ヤ","ユ","ヨ","ラ","リ","ル","レ","ロ","ワ","ヲ","ン","ガ","ギ","グ","ゲ","ゴ","ザ","ジ","ズ","ゼ","ゾ","ダ","ヂ","ヅ","デ","ド","バ","ビ","ブ","ベ","ボ","パ","ピ","プ","ペ","ポ"}
@@ -625,102 +710,151 @@ local function patternText(parent, value, properties)
     part:SetAttribute("CustomColor", true)
     return part
 end
+local softBand = NumberSequence.new({
+    NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.22, 0.79),
+    NumberSequenceKeypoint.new(0.5, 0.08), NumberSequenceKeypoint.new(0.78, 0.79),
+    NumberSequenceKeypoint.new(1, 1),
+})
+
+local softGlow = NumberSequence.new({
+    NumberSequenceKeypoint.new(0, 0.04), NumberSequenceKeypoint.new(0.21, 0.16),
+    NumberSequenceKeypoint.new(0.48, 0.55), NumberSequenceKeypoint.new(0.73, 0.87),
+    NumberSequenceKeypoint.new(1, 1),
+})
+
+local function ambientMotion(content, name)
+    local lights = {}
+    for index, spec in ipairs(ambientLights[name]) do
+        local glow = patternPart(content, rgb(spec[1]), {
+            Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 - spec[6],
+        })
+        local gradient = create("UIGradient", glow, {Rotation = spec[7], Transparency = softBand})
+        local radial = pcall(function()
+            gradient.Scale = Vector2.new(spec[4], spec[5])
+            gradient.Type = Enum.GradientType.Elliptical
+            gradient.Transparency = softGlow
+        end)
+        lights[index] = {part = glow, gradient = gradient, x = spec[2], y = spec[3],
+            intensity = spec[6], angle = spec[7], radial = radial}
+    end
+    local particles = {}
+    local rng = Random.new(87)
+    local count = name == "Starfield" and 82 or (name == "Ember" and 30 or 0)
+    for index = 1, count do
+        local size = index % 18 == 0 and 3 or rng:NextInteger(1, 2)
+        local hue = name == "Ember" and (index % 4 == 0 and 0xFFE0AB or 0xFF9672)
+            or (index % 4 == 0 and 0x9DC9FF or 0xE7EFFF)
+        local dot = patternPart(content, rgb(hue), {Size = UDim2.fromOffset(size, size)})
+        create("UICorner", dot, {CornerRadius = UDim.new(0.5, 0)})
+        particles[index] = {part = dot, x = rng:NextNumber(), y = rng:NextNumber(),
+            phase = rng:NextNumber(0, 2 * math.pi), speed = rng:NextNumber(0.7, 1.9)}
+    end
+    return function(t)
+        for index, light in ipairs(lights) do
+            local phase = t * (0.24 + index * 0.045) + index * 1.7
+            local spread = name == "Pulse Grid" and 0.28 or 0.15
+            local x = (light.radial and light.x or 0) + spread * math.sin(phase)
+            local y = (light.radial and light.y or 0) + 0.12 * math.cos(phase * 0.82)
+            light.gradient.Offset = Vector2.new(x, y)
+            light.gradient.Rotation = light.angle + 12 * math.sin(t * 0.17 + index)
+            light.part.BackgroundTransparency = 1 - light.intensity * (0.89 + 0.11 * math.sin(phase * 0.74))
+        end
+        for _, dot in ipairs(particles) do
+            local vertical = name == "Ember" and -0.032 or 0.003
+            dot.part.Position = UDim2.fromScale((dot.x + t * dot.speed * 0.009) % 1, (dot.y + t * dot.speed * vertical) % 1)
+            dot.part.BackgroundTransparency = 0.40 + 0.32 * math.sin(t * dot.speed + dot.phase)
+        end
+    end
+end
+
 local function stopPattern(owner)
     if owner.patternConnection then owner.patternConnection:Disconnect(); owner.patternConnection = nil end
-    if owner.patternResize then owner.patternResize:Disconnect(); owner.patternResize = nil end
+    if owner.patternResize then
+        for _, connection in ipairs(owner.patternResize) do connection:Disconnect() end
+        owner.patternResize = nil
+    end
     if owner.patternContent then owner.patternContent:Destroy(); owner.patternContent = nil end
+    owner.refreshPatternPalette = nil
 end
 local function installPattern(owner, name)
     if not table.find(patternNames, name) then return false end
     stopPattern(owner)
     owner.patternName = name
     local root = owner.patternRoot
-    root.Visible = name ~= "Solid"
+    root.Visible = name ~= "Solid" and owner.backgroundIntensity > 0
     if name == "Solid" then return true end
     local time = 0
     local update = nil
     local lastWidth, lastHeight = -1, -1
     local function rebuild()
         if owner.destroyed or not root.Parent then return end
-        local scale = math.max(0.01,owner.openScale.Scale)
-        local width, height = math.ceil(root.AbsoluteSize.X / scale), math.ceil(root.AbsoluteSize.Y / scale)
+        local shellSize = owner.shell.Size
+        local width, height = shellSize.X.Offset, shellSize.Y.Offset
         if width < 1 or height < 1 then return end
         if math.abs(width-lastWidth)<3 and math.abs(height-lastHeight)<3 then return end
         lastWidth,lastHeight=width,height
         if owner.patternContent then owner.patternContent:Destroy() end
-        local base = name == "Grid" and rgb(0x191A1A) or name == "Neo Tokyo" and rgb(0x05050A) or rgb(0x050809)
-        local content = patternPart(root, base, {Size = UDim2.fromScale(1,1), BackgroundTransparency = 0, ClipsDescendants = true, Active = false})
+        local content = patternPart(root, Color3.new(1, 1, 1), {
+            Size = UDim2.fromScale(1, 1), ClipsDescendants = true, Active = false,
+        })
         owner.patternContent = content
+        local gradient = create("UIGradient", content, {Rotation = name == "Dunes" and 105 or 24})
+        owner.refreshPatternPalette = function()
+            local base = owner.style.theme.background
+            local first, second = rgb(patternColors[name][1]), rgb(patternColors[name][2])
+            gradient.Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, base:Lerp(first, 0.60)),
+                ColorSequenceKeypoint.new(0.57, base:Lerp(second, 0.64)),
+                ColorSequenceKeypoint.new(1, base:Lerp(first, 0.77)),
+            })
+        end
+        owner.refreshPatternPalette()
         update = nil
-        if name == "Grid" then
-            local color = rgb(0x727272)
-            for x = 0, width, 55 do
-                for _, offset in ipairs({14, 41}) do
-                    patternPart(content, color, {Position = UDim2.fromOffset(x+offset,0), Size = UDim2.new(0,1,1,0), BackgroundTransparency = 0.70})
-                end
+        if name == "Grid" or name == "Pulse Grid" then
+            local color = name == "Grid" and rgb(0x7586A2) or rgb(0x6EB8AE)
+            local spacing = name == "Grid" and 36 or 43
+            for x = 0, width, spacing do
+                patternPart(content, color, {Position = UDim2.fromOffset(x, 0), Size = UDim2.new(0, 1, 1, 0), BackgroundTransparency = 0.85})
             end
-            for y = 0, height, 55 do
-                for _, offset in ipairs({14, 41}) do
-                    patternPart(content, color, {Position = UDim2.fromOffset(0,y+offset), Size = UDim2.new(1,0,0,1), BackgroundTransparency = 0.70})
-                end
+            for y = 0, height, spacing do
+                patternPart(content, color, {Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, 1), BackgroundTransparency = 0.85})
             end
+            if name == "Pulse Grid" then update = ambientMotion(content, name) end
         elseif name == "Dot Grid" then
-            for y=15,height,34 do
-                for x=15,width,34 do
+            local spacing = math.max(39, math.ceil(math.sqrt(width * height / 260)))
+            for y = 15, height, spacing do
+                for x = 15, width, spacing do
                     local dot=patternPart(content,rgb(0x8090AA),{Size=UDim2.fromOffset(2,2),Position=UDim2.fromOffset(x,y),BackgroundTransparency=0.48})
                     create("UICorner",dot,{CornerRadius=UDim.new(1,0)})
                 end
             end
         elseif name == "Carbon" then
-            for y=0,height,32 do
-                local band=patternPart(content,rgb(0x242832),{Position=UDim2.fromOffset(0,y),Size=UDim2.new(1,0,0,31),BackgroundTransparency=0.24})
-                create("UIGradient",band,{Rotation=0,Color=ColorSequence.new({ColorSequenceKeypoint.new(0,rgb(0x858585)),ColorSequenceKeypoint.new(0.5,Color3.new(1,1,1)),ColorSequenceKeypoint.new(1,rgb(0x858585))})})
+            for y = 0, height, 12 do
+                patternPart(content, rgb(0x52607D), {Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, 1), BackgroundTransparency = 0.91})
             end
-            for x=0,width,32 do patternPart(content,rgb(0x111319),{Position=UDim2.fromOffset(x,0),Size=UDim2.new(0,2,1,0),BackgroundTransparency=0.28}) end
-        elseif name == "Starfield" then
-            local stars={}
-            local rng=Random.new(87)
-            for i=1,math.clamp(math.floor(width*height/4300),25,160) do
-                local size=rng:NextInteger(1,3)
-                local star=patternPart(content,rgb(i%4==0 and 0x9CC7FF or 0xE1E9FF),{Size=UDim2.fromOffset(size,size),Position=UDim2.fromOffset(rng:NextInteger(0,width),rng:NextInteger(0,height)),BackgroundTransparency=0.48})
-                create("UICorner",star,{CornerRadius=UDim.new(1,0)})
-                table.insert(stars,{part=star,phase=rng:NextNumber(0,6.28),speed=rng:NextNumber(0.5,1.5)})
+            for x = 0, width, 12 do
+                patternPart(content, rgb(0x182031), {Position = UDim2.fromOffset(x, 0), Size = UDim2.new(0, 1, 1, 0), BackgroundTransparency = 0.79})
             end
-            update=function(t)
-                for _,star in ipairs(stars) do star.part.BackgroundTransparency=0.48+0.30*math.sin(t*star.speed+star.phase) end
-            end
-        elseif name == "Aurora" then
-            local bands={}
-            local hues={0x3565B9,0x208D79,0x6741A6,0x267CB4}
-            for i=1,4 do
-                local band=patternPart(content,rgb(hues[i]),{AnchorPoint=Vector2.new(0.5,0.5),Size=UDim2.new(1,0,0.40,0),Position=UDim2.fromScale(0.5,0.12+i*0.17),BackgroundTransparency=0.32})
-                create("UIGradient",band,{Rotation=90,Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(0.35,0.45),NumberSequenceKeypoint.new(0.5,0.05),NumberSequenceKeypoint.new(0.7,0.45),NumberSequenceKeypoint.new(1,1)})})
-                table.insert(bands,band)
-            end
-            update=function(t)
-                for i,band in ipairs(bands) do
-                    band.Position=UDim2.fromScale(0.5,0.12+i*0.17+0.09*math.sin(t*0.25+i))
-                    band.BackgroundColor3=rgb(hues[i]):Lerp(rgb(hues[i%4+1]),0.20+0.16*math.sin(t*0.2+i))
-                end
-            end
+        elseif ambientLights[name] then
+            update = ambientMotion(content, name)
         elseif name == "Neon Rain" then
             local streaks = {}
             for x = 0, width, 25 do
                 local i = #streaks + 1
                 local length = 90 + (i*37)%112
-                local glow = patternPart(content, rgb(0x0099FF), {Size = UDim2.fromOffset(7,length), BackgroundTransparency = 0.82})
+                local glow = patternPart(content, rgb(0x0099FF), {Size = UDim2.fromOffset(4,length), BackgroundTransparency = 0.85})
                 create("UICorner", glow, {CornerRadius = UDim.new(1,0)})
                 create("UIGradient", glow, {Rotation=90, Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(0.5,0.1),NumberSequenceKeypoint.new(1,1)})})
-                local core = patternPart(content, rgb(0x0099FF), {Size = UDim2.fromOffset(2,length), BackgroundTransparency = 0.35})
+                local core = patternPart(content, rgb(0x0099FF), {Size = UDim2.fromOffset(2,length), BackgroundTransparency = 0.59})
                 create("UIGradient", core, {Rotation=90, Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(0.5,0),NumberSequenceKeypoint.new(1,1)})})
                 table.insert(streaks,{glow=glow,core=core,x=x+4,length=length,speed=35+(i*19)%90,phase=(i*71)%(height+length)})
             end
             update = function(t)
-                local hue = (0.57 + t/10)%1
-                local color = Color3.fromHSV(hue,0.92,1)
+                local hue = 0.56 + 0.038 * math.sin(t * 0.4)
+                local color = Color3.fromHSV(hue, 0.69, 0.91)
                 for _, item in ipairs(streaks) do
-                    local y = (item.phase+t*item.speed)%(height+item.length)-item.length
-                    item.glow.Position = UDim2.fromOffset(item.x-2,y)
+                    local y = (item.phase + t * item.speed * 0.54) % (height + item.length) - item.length
+                    item.glow.Position = UDim2.fromOffset(item.x - 1, y)
                     item.core.Position = UDim2.fromOffset(item.x,y)
                     item.glow.BackgroundColor3 = color
                     item.core.BackgroundColor3 = color
@@ -729,10 +863,10 @@ local function installPattern(owner, name)
         elseif name == "Neo Tokyo" then
             local pulsing = {}
             local index = 0
-            for y = 0, height, 40 do
-                for x = 0, width, 40 do
+            for y = 0, height, 57 do
+                for x = 0, width, 57 do
                     index += 1
-                    local label = patternText(content, kana[(index-1)%#kana+1], {Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(40,40),Font=Enum.Font.Code,TextSize=29,TextColor3=rgb(0x0096FF),TextTransparency=0.68,TextStrokeTransparency=0.9,TextStrokeColor3=rgb(0x0096FF)})
+                    local label = patternText(content, kana[(index-1)%#kana+1], {Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(40,40),Font=Enum.Font.Code,TextSize=22,TextColor3=rgb(0xAB72D5),TextTransparency=0.84,TextStrokeTransparency=0.9,TextStrokeColor3=rgb(0x0096FF)})
                     if index%11==0 or index%19==2 or index%29==1 or index%17==9 then
                         table.insert(pulsing,{label=label,phase=(index%13)/13,duration=2.8+(index%28)/10})
                     end
@@ -746,50 +880,368 @@ local function installPattern(owner, name)
                     local color = Color3.fromHSV(hue,1-intensity*0.72,1)
                     item.label.TextColor3 = color
                     item.label.TextStrokeColor3 = color
-                    item.label.TextTransparency = 0.68-0.49*intensity
+                    item.label.TextTransparency = 0.84 - 0.31 * intensity
                     item.label.TextStrokeTransparency = 0.94-0.28*intensity
                 end
             end
-        else
+        elseif name == "Matrix" then
             local columns = {}
             for x=0,width,25 do
                 local i=#columns+1
                 local chars={}
                 for j=1,24 do chars[j]=j%7==0 and tostring((i+j)%10) or kana[(i*13+j*7)%#kana+1] end
-                local label=patternText(content,table.concat(chars,"\n"),{Size=UDim2.fromOffset(25,384),Font=Enum.Font.Code,TextSize=15,TextColor3=Color3.new(1,1,1),TextTransparency=0.27,TextYAlignment=Enum.TextYAlignment.Top,TextWrapped=false,TextTruncate=Enum.TextTruncate.None})
+                local label=patternText(content,table.concat(chars,"\n"),{Size=UDim2.fromOffset(25,384),Font=Enum.Font.Code,TextSize=15,TextColor3=Color3.new(1,1,1),TextTransparency=0.56,TextYAlignment=Enum.TextYAlignment.Top,TextWrapped=false,TextTruncate=Enum.TextTruncate.None})
                 create("UIGradient",label,{Rotation=90,Color=ColorSequence.new({ColorSequenceKeypoint.new(0,rgb(0x002D0C)),ColorSequenceKeypoint.new(0.45,rgb(0x007722)),ColorSequenceKeypoint.new(0.85,rgb(0x00FF41)),ColorSequenceKeypoint.new(1,Color3.new(1,1,1))}),Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(0.2,0.4),NumberSequenceKeypoint.new(1,0)})})
-                table.insert(columns,{label=label,x=x,phase=(i*97)%(height+384),speed=100+(i*23)%100})
+                table.insert(columns,{label=label,x=x,phase=(i*97)%(height+384),speed=38+(i*23)%60})
             end
             update=function(t)
                 for _, item in ipairs(columns) do item.label.Position=UDim2.fromOffset(item.x,(item.phase+t*item.speed)%(height+384)-384) end
             end
         end
         -- A restrained overlay keeps the controls readable over every background.
-        patternPart(content, Color3.new(0,0,0), {Size=UDim2.fromScale(1,1),BackgroundTransparency=name=="Grid" and 0.9 or 0.72, ZIndex=2, Active=false})
+        local vignette = patternPart(content, rgb(0x0A0B10), {Size = UDim2.fromScale(1, 1), ZIndex = 2, Active = false})
+        create("UIGradient", vignette, {Rotation = 90, Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0.79), NumberSequenceKeypoint.new(0.27, 0.98),
+            NumberSequenceKeypoint.new(0.72, 0.98), NumberSequenceKeypoint.new(1, 0.72),
+        })})
         if update then update(time) end
     end
     rebuild()
-    local pending=false
-    owner.patternResize = root:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+    local pending = false
+    local resizeConnections = {}
+    owner.patternResize = resizeConnections
+    local function queueRebuild()
         if pending then return end
-        pending=true
-        task.delay(0.12,function()
-            pending=false
-            if not owner.destroyed and owner.patternName==name then rebuild() end
+        pending = true
+        task.delay(0.08, function()
+            pending = false
+            if not owner.destroyed and owner.patternResize == resizeConnections then rebuild() end
         end)
-    end)
+    end
+    if not ambientLights[name] or name == "Pulse Grid" then
+        resizeConnections[1] = owner.shell:GetPropertyChangedSignal("Size"):Connect(queueRebuild)
+    end
     if name ~= "Grid" and name ~= "Dot Grid" and name ~= "Carbon" then
-        local accumulated=0
-        owner.patternConnection=RunService.Heartbeat:Connect(function(dt)
-            if owner.destroyed or not owner.isOpen or not owner.style.animations or owner.patternMotion==false then return end
-            accumulated += dt
-            if accumulated < 1/24 then return end
-            time += accumulated * owner.style.animationSpeed
-            accumulated=0
+        owner.patternConnection = RunService.Heartbeat:Connect(function(dt)
+            if owner.destroyed or not owner.isOpen or not root.Visible or not owner.style.animations or owner.patternMotion == false then return end
+            time += math.min(dt, 0.05)
             if update then update(time) end
         end)
     end
     return true
+end
+local HttpService = game:GetService("HttpService")
+
+local function configName(value: string): string
+    local clean = value:gsub("[^%w_%-]", "_"):sub(1, 80)
+    return clean ~= "" and clean or "Graphite"
+end
+
+local function fileSettingsStorage()
+    local environment = getfenv()
+    local read, write = environment.readfile, environment.writefile
+    local make, exists = environment.makefolder, environment.isfolder
+    if type(read) ~= "function" or type(write) ~= "function" or type(make) ~= "function" or type(exists) ~= "function" then return nil end
+    return {
+        Read = read,
+        Write = function(path: string, content: string)
+            local folder = ""
+            for part in path:match("^(.*)/[^/]+$"):gmatch("[^/]+") do
+                folder = folder == "" and part or folder .. "/" .. part
+                if not exists(folder) then make(folder) end
+            end
+            write(path, content)
+        end,
+    }
+end
+
+local function configLabel(value)
+    if type(value) ~= "string" then return nil end
+    local name = value:match("^%s*(.-)%s*$")
+    local length = utf8.len(name)
+    if not length or length == 0 or length > 48 or name:find("%c") then return nil end
+    return name, string.lower(name)
+end
+
+local function makeSettingsStore(options, player)
+    if options.SaveSettings == false or not player then return nil end
+    local storage = options.SettingsStorage or fileSettingsStorage()
+    if not storage then return nil end
+    local root = configName(options.SettingsFolder or "GraphiteUI")
+    local identifier = configName(options.SettingsId or options.Id or "Default")
+    local account = root .. "/Accounts/" .. configName(player.Name) .. "_" .. tostring(player.UserId) .. "/"
+    local shared = root .. "/Shared/"
+    local function read(path, maximumBytes)
+        local ok, copy = pcall(storage.Read, path)
+        if not ok or type(copy) ~= "string" then return nil end
+        if #copy <= (maximumBytes or 262144) then
+            local decoded, data = pcall(HttpService.JSONDecode, HttpService, copy)
+            if decoded and type(data) == "table" and data.version == 1 then return data, copy end
+        end
+        return nil, nil, true
+    end
+    local function write(path, data, maximumBytes)
+        local encoded, copy = pcall(HttpService.JSONEncode, HttpService, data)
+        if not encoded or #copy > (maximumBytes or 262144) then return false end
+        local ok, result = pcall(storage.Write, path, copy)
+        return ok and result ~= false
+    end
+    local function replace(path, data, maximumBytes)
+        local _, previous = read(path, maximumBytes)
+        if previous then pcall(storage.Write, path .. ".bak", previous) end
+        return write(path, data, maximumBytes)
+    end
+    local function scopedFolder(scope)
+        return scope == "For all accounts" and shared or account
+    end
+    local function profile(scope)
+        return scopedFolder(scope) .. identifier .. ".json"
+    end
+    local catalogLimit = 2097152
+    local function readCatalog(mode)
+        local path = scopedFolder(mode) .. "Configs/" .. identifier .. ".json"
+        local primary, _, corrupt = read(path, catalogLimit)
+        if primary and type(primary.entries) == "table" then return primary, path end
+        local backup, _, backupCorrupt = read(path .. ".bak", catalogLimit)
+        if backup and type(backup.entries) == "table" then return backup, path end
+        if corrupt or backupCorrupt or primary or backup then return nil, path end
+        return {version = 1, entries = {}}, path
+    end
+    local autoloadPath = account .. "Autoload/" .. identifier .. ".json"
+    local function readAutoload()
+        local primary = read(autoloadPath)
+        local backup = not primary and read(autoloadPath .. ".bak")
+        local data = primary or backup
+        if data and type(data.names) == "table" then return data end
+        return {version = 1, names = {}}
+    end
+    local function loadConfig(mode, name)
+        local _, key = configLabel(name)
+        if not key then return nil end
+        local catalog = readCatalog(mode)
+        local entry = catalog and catalog.entries[key]
+        if type(entry) == "table" and type(entry.profile) == "table" and entry.profile.version == 1 then
+            return entry.profile, configLabel(entry.name)
+        end
+        return nil
+    end
+    local function listConfigs(mode)
+        local catalog = readCatalog(mode)
+        if not catalog then return nil end
+        local names = {}
+        for _, entry in pairs(catalog.entries) do
+            local name = type(entry) == "table" and configLabel(entry.name)
+            if name then table.insert(names, name) end
+        end
+        table.sort(names, function(left, right) return string.lower(left) < string.lower(right) end)
+        return names
+    end
+    local function saveConfig(mode, rawName, data, overwrite)
+        local name, key = configLabel(rawName)
+        if not name then return nil, "Enter a config name up to 48 characters." end
+        local catalog, path = readCatalog(mode)
+        if not catalog then return nil, "Could not read the config list." end
+        local current = catalog.entries[key]
+        if current and not overwrite then return nil, "A config with that name already exists." end
+        if overwrite and not current then return nil, "That config no longer exists." end
+        if current then name = configLabel(current.name) or name end
+        catalog.entries[key] = {name = name, profile = data}
+        if not replace(path, catalog, catalogLimit) then return nil, "Could not write the config." end
+        return name
+    end
+    local scopePath = account .. "Scope/" .. identifier .. ".json"
+    local scope = read(scopePath)
+    return {
+        Scope = scope and scope.mode == "For all accounts" and "For all accounts" or "Per account",
+        Load = function(mode)
+            local path = profile(mode)
+            return read(path) or read(path .. ".bak")
+        end,
+        Save = function(mode, data) return replace(profile(mode), data) end,
+        SaveScope = function(mode)
+            return write(scopePath, {version = 1, mode = mode})
+        end,
+        ListConfigs = listConfigs,
+        LoadConfig = loadConfig,
+        SaveConfig = saveConfig,
+        GetAutoload = function(mode)
+            return configLabel(readAutoload().names[mode])
+        end,
+        SetAutoload = function(mode, name)
+            local canonical
+            if name ~= nil then
+                local data
+                data, canonical = loadConfig(mode, name)
+                if not data or not canonical then return false end
+            end
+            local record = readAutoload()
+            record.names[mode] = canonical
+            return replace(autoloadPath, record)
+        end,
+    }
+end
+
+local function configNumber(value)
+    return type(value) == "number" and value == value and math.abs(value) < math.huge
+end
+
+local function configVector(value)
+    if type(value) == "table" and configNumber(value[1]) and configNumber(value[2]) then return Vector2.new(value[1], value[2]) end
+    return nil
+end
+
+local function configColor(value)
+    if type(value) ~= "table" or not configNumber(value[1]) or not configNumber(value[2]) or not configNumber(value[3]) then return nil end
+    return Color3.new(math.clamp(value[1], 0, 1), math.clamp(value[2], 0, 1), math.clamp(value[3], 0, 1))
+end
+
+local function packColor(value)
+    return value and {value.R, value.G, value.B} or nil
+end
+
+local function packVector(value)
+    return value and {value.X, value.Y} or nil
+end
+
+local function trackConfig(owner, options, handle, kind)
+    local key = options and options.SaveKey
+    if not owner.settingsStore or type(key) ~= "string" or key == "" or #key > 100 or owner.savedControls[key] then return end
+    local function read()
+        local value = handle.Get()
+        return kind == "Color3" and packColor(value) or value
+    end
+    local default = read()
+    local function apply(value)
+        if kind == "Color3" then
+            handle.Set(configColor(value) or configColor(default), false)
+        else
+            handle.Set(type(value) == kind and value or default, false)
+        end
+    end
+    owner.savedControls[key] = {Read = read, Apply = apply}
+    if owner.loadedValues[key] ~= nil then
+        task.defer(function()
+            if not owner.destroyed and owner.loadedValues[key] ~= nil then apply(owner.loadedValues[key]) end
+        end)
+    end
+end
+
+local function tooltipPosition(pointer: Vector2, bounds: Vector2, size: Vector2): (number, number)
+    local gap, margin = 6, 5
+    local x, y = pointer.X + gap, pointer.Y + gap
+    if x + size.X > bounds.X - margin then x = pointer.X - gap - size.X end
+    if y + size.Y > bounds.Y - margin then y = pointer.Y - gap - size.Y end
+    return math.round(math.clamp(x, margin, math.max(margin, bounds.X - size.X - margin))),
+        math.round(math.clamp(y, margin, math.max(margin, bounds.Y - size.Y - margin)))
+end
+
+function Window:HideTooltip(source: GuiObject?)
+    if source and self.tooltipSource ~= source then return end
+    self.tooltipSource = nil
+    if self.tooltip then self.tooltip.Visible = false end
+end
+
+function Window:PlaceTooltip()
+    if not self.tooltipSource then return end
+    local scale = math.max(0.01, self.openScale.Scale)
+    local fullArea = GuiService:GetInsetArea(Enum.ScreenInsets.None)
+    local viewportArea = GuiService:GetInsetArea(self.gui.ScreenInsets)
+    local viewportOrigin = viewportArea.Min - fullArea.Min
+    local windowOrigin = self.shell.AbsolutePosition - self.viewport.AbsolutePosition
+    local pointer = UserInputService:GetMouseLocation() - viewportOrigin - windowOrigin
+    local size = Vector2.new(self.tooltip.Size.X.Offset, self.tooltip.Size.Y.Offset) * scale
+    local x, y = tooltipPosition(pointer, self.shell.AbsoluteSize, size)
+    self.tooltip.Position = UDim2.fromOffset(x / scale, y / scale)
+end
+
+local function bindTooltip(owner, control: GuiButton, copy: string)
+    control.MouseEnter:Connect(function()
+        if not owner.isOpen or owner.pointerDrag or owner.modal.Visible then return end
+        local label = owner.tooltip
+        local available = math.max(1, math.min(264, owner.shell.Size.X.Offset - 28))
+        local bounds = TextService:GetTextSize(copy, label.TextSize, label.Font, Vector2.new(available, 10000))
+        label.Text = copy
+        label.Size = UDim2.fromOffset(math.ceil(bounds.X) + 16, math.ceil(bounds.Y) + 12)
+        owner.tooltipSource = control
+        owner:PlaceTooltip()
+        label.Visible = true
+    end)
+    control.MouseLeave:Connect(function() owner:HideTooltip(control) end)
+    control.Activated:Connect(function() owner:HideTooltip(control) end)
+end
+
+local pageScrollInset = 10
+local pageContentInset = 8
+
+local function patternCornerInset(radius: number): number
+    return math.ceil(radius * (1 - 1 / math.sqrt(2)))
+end
+
+local function makePatternEdges(parent: GuiObject, color: Color3)
+    local size = 12
+    local fade = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.27, 0.24),
+        NumberSequenceKeypoint.new(0.65, 0.78), NumberSequenceKeypoint.new(1, 1),
+    })
+    local sides = {
+        {UDim2.fromOffset(0, 0), UDim2.new(0, size, 1, 0), 0},
+        {UDim2.new(1, -size, 0, 0), UDim2.new(0, size, 1, 0), 180},
+        {UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, size), 90},
+        {UDim2.new(0, 0, 1, -size), UDim2.new(1, 0, 0, size), 270},
+    }
+    local edges = table.create(#sides)
+    for index, side in ipairs(sides) do
+        local part = frame(parent, color, {Position = side[1], Size = side[2], Active = false, ZIndex = 4})
+        create("UIGradient", part, {Rotation = side[3], Transparency = fade})
+        edges[index] = part
+    end
+    return edges
+end
+
+local function resizeGripSpan(edge: number, radius: number, y: number): (number, number)
+    local dy = edge - y
+    local start = edge - math.sqrt(math.max(0, edge * edge - dy * dy))
+    local cornerStart = edge - radius
+    if y <= cornerStart then return start, edge end
+    local cornerY = y - cornerStart
+    local finish = cornerStart + math.sqrt(math.max(0, radius * radius - cornerY * cornerY))
+    return start, math.max(start, finish)
+end
+
+local gripMaskResolution = 96
+local gripMaskSize = Vector2.new(gripMaskResolution, gripMaskResolution)
+
+local function resizeGripCoverage(edge: number, radius: number, x: number, y: number): number
+    local dx, dy = edge - x, edge - y
+    local inner = math.clamp(edge - math.sqrt(dx * dx + dy * dy) + 0.5, 0, 1)
+    if inner == 0 then return 0 end
+    local cornerStart = edge - radius
+    if x <= cornerStart or y <= cornerStart then return inner end
+    local cx, cy = x - cornerStart, y - cornerStart
+    local outer = math.clamp((radius - math.sqrt(cx * cx + cy * cy) - 0.15) / 0.8, 0, 1)
+    return math.min(inner, outer)
+end
+
+local function drawResizeGripMask(pixels: buffer, edge: number, radius: number)
+    local step = edge / gripMaskResolution
+    for y = 0, gripMaskResolution - 1 do
+        for x = 0, gripMaskResolution - 1 do
+            local alpha = math.round(resizeGripCoverage(edge, radius, (x + 0.5) * step, (y + 0.5) * step) * 255)
+            buffer.writeu32(pixels, (y * gripMaskResolution + x) * 4, 0xFFFFFF + alpha * 0x1000000)
+        end
+    end
+end
+
+local function highResolutionImage(content: string): string
+    if content:sub(1, 11) ~= "rbxthumb://" then return content end
+    local kind = content:match("[?&]type=([^&]+)") or content:match("^rbxthumb://type=([^&]+)")
+    local supported = kind == "Asset" or kind == "Avatar" or kind == "AvatarBust"
+        or kind == "AvatarHeadShot" or kind == "BundleThumbnail"
+    local width = tonumber(content:match("[?&]w=(%d+)"))
+    local height = tonumber(content:match("[?&]h=(%d+)"))
+    if not supported or not width or not height or width ~= height or width >= 420 then return content end
+    local upgraded = content:gsub("([?&]w=)%d+", "%1420"):gsub("([?&]h=)%d+", "%1420")
+    return upgraded
 end
 
 function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
@@ -813,11 +1265,11 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     local notificationSettings = settings.Notifications or {}
     local margin = notificationSettings.Offset or Vector2.new(14, 14)
     local style = {
-        theme = palette, textColors = textColors, font = settings.Font or Enum.Font.GothamMedium,
-        textScale = bounded(settings.TextScale, 1, 0.9, 1.2),
+        theme = palette, textColors = textColors, font = settings.Font or Enum.Font.GothamMedium, fontChoice = "Default",
+        textScale = bounded(settings.TextScale, 0.95, 0.9, 1.2), compactText = settings.CompactText ~= false,
         cornerRadius = bounded(settings.CornerRadius, 12, 0, 24),
         animations = settings.Animations ~= false, iconImages = {},
-        corners = setmetatable({}, {__mode = "k"}), accentBindings = setmetatable({}, {__mode = "k"}),
+        corners = {}, accentBindings = {},
         glassBindings = setmetatable({}, {__mode = "k"}), glassAmount = 0,
         animationSpeed = bounded(settings.AnimationSpeed, 1, 0.25, 4),
     }
@@ -825,21 +1277,22 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     if #toggleKeys == 0 then toggleKeys = {Enum.KeyCode.RightShift} end
     local pressedKeys = {}
     local self = setmetatable({
-        tabs = {}, dockedTabs = {}, records = {}, connections = {}, notices = {}, active = nil, destroyed = false,
+        tabs = {}, dockedTabs = {}, records = {}, connections = {}, notices = {}, tabOffsets = {}, textRows = {}, active = nil, destroyed = false,
         style = style, notificationSettings = notificationSettings, noticeMargin = margin, noticeSerial = 0, resultRows = {}, visibleResults = 0,
         windowPosition = settings.WindowPosition or UDim2.fromScale(0.5, 0.5),
-        initialSize = settings.InitialSize or settings.MaxSize or Vector2.new(850, 530),
+        initialSize = settings.InitialSize or settings.MaxSize or Vector2.new(800, 480),
         minSize = settings.MinSize or Vector2.new(390, 300),
         maxSize = settings.MaxSize or Vector2.new(1280, 900),
         resizable = settings.Resizable ~= false,
         maximized = false, navigationHidden = false, descriptionsVisible = false,
-        uiScale = 1,
+        uiScale = 1, launcherEnabled = settings.ShowLauncher ~= false, autoHide = settings.AutoHide == true,
         mobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled, toggleKeys = toggleKeys,
     }, Window)
     local existing = parent:FindFirstChild(guiName)
     if existing then existing:Destroy() end
     self.gui = create("ScreenGui", parent, {
-        Name = guiName, ResetOnSpawn = false, Enabled = true, DisplayOrder = math.round(bounded(settings.DisplayOrder, 100, 0, 10000)), ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        Name = guiName, ResetOnSpawn = false, Enabled = true, DisplayOrder = math.round(bounded(settings.DisplayOrder, 100, 0, 10000)),
+        ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
     })
     windowStyles[self.gui] = style
     local camera = workspace.CurrentCamera
@@ -850,23 +1303,53 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     })
     self.shell = frame(self.viewport, palette.background, {
         Size = UDim2.new(1, -24, 1, -24), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = self.windowPosition, ClipsDescendants = true,
+        Position = self.windowPosition, ClipsDescendants = true, Visible = false,
     })
-    round(self.shell, 16)
-    surface(self.shell)
+    local shellCorner = round(self.shell, 16)
+    self.shellGradient = polish(self.shell, 1, 0.84)
+    outline(self.shell)
     self.openScale = create("UIScale", self.shell, { Scale = self.uiScale })
+    local patternInset = patternCornerInset(shellCorner.CornerRadius.Offset)
+    self.backgroundIntensity = 0.85
+    self.glassStrength = 0.85
+    self.patternName = "Solid"
+    self.patternRoot = frame(self.shell, palette.background, {
+        Name = "ThemePattern", Position = UDim2.fromOffset(patternInset, patternInset),
+        Size = UDim2.new(1, -2 * patternInset, 1, -2 * patternInset),
+        BackgroundTransparency = 1, ClipsDescendants = true, Visible = false, Active = false,
+    })
+    self.patternShade = frame(self.patternRoot, palette.background, {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = self.backgroundIntensity, Active = false, ZIndex = 3,
+    })
+    self.patternEdges = makePatternEdges(self.patternRoot, palette.background)
 
     local top = frame(self.shell, palette.rail, {
         Size = UDim2.new(1, 0, 0, 56), BackgroundTransparency = 1, ZIndex = 3,
     })
-    local sidebar = frame(self.shell, palette.rail, { Size = UDim2.new(0, 180, 1, 0) })
+    local navRegion = frame(self.shell, palette.rail, {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+    })
+    local sidebar = frame(navRegion, palette.rail, { Size = UDim2.new(0, 180, 1, 0) })
     round(sidebar, 16)
-    frame(sidebar, palette.rail, { Size = UDim2.new(0, 32, 1, 0), Position = UDim2.new(1, -32, 0, 0) })
+    local sidebarEdge = frame(sidebar, palette.rail, { Size = UDim2.new(0, 32, 1, 0), Position = UDim2.new(1, -32, 0, 0) })
     local mobileHeader = frame(self.shell, palette.rail, { Size = UDim2.new(1, 0, 0, 56), Visible = false })
     round(mobileHeader, 16)
-    frame(mobileHeader, palette.rail, { Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 28) })
-    local brandInset = settings.Mark and 51 or 14
-    if settings.Mark then
+    local headerEdge = frame(mobileHeader, palette.rail, { Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, 28) })
+    local logo = type(settings.Logo) == "string" and settings.Logo:find("%S") and settings.Logo or nil
+    local brandInset = (logo or settings.Mark) and 51 or 14
+    if logo then
+        local image = create("ImageLabel", top, {
+            Name = "Logo", Image = highResolutionImage(logo), BackgroundTransparency = 1,
+            ResampleMode = Enum.ResamplerMode.Default,
+            ImageColor3 = Color3.new(1, 1, 1), ScaleType = Enum.ScaleType.Crop,
+            Position = UDim2.fromOffset(13, 12), Size = UDim2.fromOffset(28, 28),
+            BorderSizePixel = 0,
+        })
+        create("UICorner", image, {
+            CornerRadius = settings.LogoShape == "Circle" and UDim.new(0.5, 0)
+                or UDim.new(0, bounded(settings.LogoCornerRadius, 8, 0, 14)),
+        })
+    elseif settings.Mark then
         local mark = frame(top, palette.accentSurface, {
             Position = UDim2.fromOffset(13, 12), Size = UDim2.fromOffset(28, 28),
         })
@@ -905,19 +1388,21 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         self.pointerDrag = {input=input, update=function(x,y)
             self.manualOrigin = origin + Vector2.new(x-start.X,y-start.Y)
             self:FitWindow()
-        end}
+        end, finish = function() self:QueueSave() end}
     end)
     local headerActions = {
         { name = "ToggleDescriptions", glyph = "info", hint = "Show or hide control descriptions", action = function() self:SetDescriptionsVisible(not self.descriptionsVisible) end },
         { name = "ToggleTabBar", glyph = "sidebar", hint = "Show or hide the tab bar", action = function() self:SetTabBarVisible(self.navigationHidden) end },
         { name = "Minimize", glyph = "minus", hint = "Minimize the window", action = function() self:SetOpen(false) end },
     }
-    local headerHint = text(top, "TextLabel", "", 12, {
-        Position = UDim2.new(1, -221, 0, 47), Size = UDim2.fromOffset(207, 27),
-        BackgroundColor3 = palette.control, BackgroundTransparency = 0, Visible = false, ZIndex = 4,
+    self.tooltip = text(self.shell, "TextLabel", "", 12, {
+        BackgroundColor3 = palette.control, BackgroundTransparency = 0, Visible = false, ZIndex = 9,
+        TextColor3 = textColors.Primary, TextWrapped = true, TextTruncate = Enum.TextTruncate.None,
+        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center, Active = false,
     })
-    round(headerHint, 7)
-    outline(headerHint)
+    round(self.tooltip, 7)
+    outline(self.tooltip)
+    create("UIPadding", self.tooltip, {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)})
     local headerGroup = frame(top, palette.rail, {
         AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.5, 0),
         Size = UDim2.fromOffset(112, 32), BackgroundTransparency = 1,
@@ -930,12 +1415,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         control.Name = entry.name
         control.LayoutOrder = index
         styleButton(control, true)
-        control.MouseEnter:Connect(function()
-            headerHint.Text = entry.hint
-            headerHint.Visible = true
-        end)
-        control.MouseLeave:Connect(function() headerHint.Visible = false end)
-        control.Activated:Connect(function() headerHint.Visible = false end)
+        bindTooltip(self, control, entry.hint)
         local parts = icon(control, entry.glyph, textColors.Muted, 16, UDim2.fromOffset(8, 8))
         if index == 1 then self.descriptionIcon = parts end
         if index == 2 then self.navigationIcon = parts end
@@ -943,16 +1423,104 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
 
     self.grip = create("TextButton", self.shell, {
         Name = "ResizeGrip", Text = "", BackgroundTransparency = 1, AutoButtonColor = false,
-        BorderSizePixel = 0, Size = UDim2.fromOffset(38, 38), AnchorPoint = Vector2.new(1, 1),
-        Position = UDim2.new(1, -2, 1, -2), ZIndex = 4, Selectable = false, Visible = self.resizable,
+        BorderSizePixel = 0, Size = UDim2.fromOffset(44, 44), AnchorPoint = Vector2.new(1, 1),
+        Position = UDim2.fromScale(1, 1), ZIndex = 4, Selectable = false, Visible = self.resizable,
     })
-    local gripParts = icon(self.grip, "resize", textColors.Muted, 17, UDim2.fromOffset(12, 12))
+    local gripFace = frame(self.grip, palette.control, {
+        AnchorPoint = Vector2.new(1, 1), Position = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1, Active = false,
+    })
+    local gripBands = {}
+    local gripMask, gripPixels
+    if self.resizable then
+        local image
+        local ok = pcall(function()
+            image = AssetService:CreateEditableImage({Size = gripMaskSize})
+            assert(image, "Grip image budget unavailable")
+            gripPixels = buffer.create(gripMaskResolution * gripMaskResolution * 4)
+            gripMask = create("ImageLabel", gripFace, {
+                ImageContent = Content.fromObject(image), ImageColor3 = palette.control,
+                Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Active = false,
+            })
+        end)
+        if ok then style.gripImage = image elseif image then image:Destroy() end
+    end
+    local gripParts, gripGlyph = icon(gripFace, "resize", textColors.Muted, 15, UDim2.fromScale(0.52, 0.52))
+    if gripGlyph then
+        gripGlyph.AnchorPoint = Vector2.new(0.5, 0.5)
+        gripGlyph.ZIndex = 2
+    end
     local hovering = false
     local held = false
     local function updateGrip()
+        local fill = hovering and palette.control:Lerp(palette.text, 0.10) or palette.control
         local color = held and palette.accent or hovering and textColors.Primary or textColors.Muted
+        if gripMask then
+            gripMask.ImageColor3 = fill
+        else
+            for _, band in ipairs(gripBands) do
+                band.fill.BackgroundColor3 = fill
+                band.leading.BackgroundColor3 = fill
+                band.trailing.BackgroundColor3 = fill
+            end
+        end
         tintIcon(gripParts, color)
     end
+    local lastGripRadius
+    self.updateGripShape = function()
+        if not self.resizable then return end
+        local size = self.shell.Size
+        local shortestSide = math.min(size.X.Offset, size.Y.Offset)
+        local radius = shortestSide > 0 and math.min(shellCorner.CornerRadius.Offset, math.floor(shortestSide / 2))
+            or shellCorner.CornerRadius.Offset
+        if radius == lastGripRadius then return end
+        lastGripRadius = radius
+        local edge = math.max(24, radius + 10)
+        gripFace.Size = UDim2.fromOffset(edge, edge)
+        if gripMask and style.gripImage and gripPixels then
+            drawResizeGripMask(gripPixels, edge, radius)
+            local ok = pcall(style.gripImage.WritePixelsBuffer, style.gripImage, Vector2.zero, gripMaskSize, gripPixels)
+            if ok then return end
+            gripMask:Destroy()
+            style.gripImage:Destroy()
+            gripMask, style.gripImage, gripPixels = nil, nil, nil
+        end
+        local function placeBand(part, x, y, width, opacity)
+            part.Position = UDim2.fromOffset(x, y)
+            part.Size = UDim2.fromOffset(math.max(0, width), 1)
+            part.BackgroundTransparency = 1 - opacity
+            part.Visible = width > 0 and opacity > 0
+        end
+        for row = 1, edge do
+            local band = gripBands[row]
+            if not band then
+                band = {
+                    fill = frame(gripFace, palette.control, {Active = false}),
+                    leading = frame(gripFace, palette.control, {Active = false}),
+                    trailing = frame(gripFace, palette.control, {Active = false}),
+                }
+                gripBands[row] = band
+            end
+            local x = resizeGripSpan(edge, radius, row - 0.5)
+            local _, boundary = resizeGripSpan(edge, radius, row)
+            local left, right = math.ceil(x), math.floor(boundary)
+            local hasTrailing = right < edge and right > left
+            local solidRight = hasTrailing and right - 1 or right
+            placeBand(band.fill, left, row - 1, solidRight - left, 1)
+            placeBand(band.leading, left - 1, row - 1, right >= left and 1 or 0, left - x)
+            local opacity = hasTrailing and resizeGripCoverage(edge, radius, right - 0.5, row - 0.5) or 0
+            placeBand(band.trailing, solidRight, row - 1, hasTrailing and 1 or 0, opacity)
+        end
+        for index = edge + 1, #gripBands do
+            local band = gripBands[index]
+            band.fill.Visible = false
+            band.leading.Visible = false
+            band.trailing.Visible = false
+        end
+        updateGrip()
+    end
+    bindAccent(style, gripFace, updateGrip)
+    self.updateGripShape()
     self.grip.MouseEnter:Connect(function()
         hovering = true
         updateGrip()
@@ -973,6 +1541,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         self.pointerDrag = { input = input, finish = function()
             held = false
             updateGrip()
+            self:QueueSave()
         end, update = function(x: number, y: number)
             self.preferredSize = Vector2.new(
                 bounded(size.X + (x - start.X) / self.uiScale, size.X, math.min(self.minSize.X, self.maxSize.X), self.maxSize.X),
@@ -987,11 +1556,24 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         BackgroundColor3 = palette.control, BorderSizePixel = 0,
         AutoButtonColor = false, Visible = false, ZIndex = 30,
     })
-    create("UICorner", self.launcher, {CornerRadius = UDim.new(0.5, 0)})
+    local launcherRadius = settings.LauncherShape == "Rounded"
+        and UDim.new(0, bounded(settings.LauncherCornerRadius, 12, 0, 24)) or UDim.new(0.5, 0)
+    create("UICorner", self.launcher, {CornerRadius = launcherRadius})
     styleButton(self.launcher)
-    local launcherIconName = resolveIcon(settings.Mark) or "layers"
-    local launcherParts = icon(self.launcher, launcherIconName, palette.accent, 18, UDim2.fromOffset(15, 15))
-    for _, part in ipairs(launcherParts or {}) do bindAccent(style, part, tintIconPart) end
+    local launcherImage = type(settings.LauncherImage) == "string" and settings.LauncherImage:find("%S") and settings.LauncherImage or nil
+    if launcherImage then
+        local image = create("ImageLabel", self.launcher, {
+            Name = "LauncherImage", Image = highResolutionImage(launcherImage), Size = UDim2.fromScale(1, 1),
+            ResampleMode = Enum.ResamplerMode.Default,
+            BackgroundTransparency = 1, ImageColor3 = Color3.new(1, 1, 1),
+            ScaleType = Enum.ScaleType.Crop, BorderSizePixel = 0, Active = false, ZIndex = 31,
+        })
+        create("UICorner", image, {CornerRadius = launcherRadius})
+    else
+        local launcherIconName = resolveIcon(settings.Mark) or "layers"
+        local launcherParts = icon(self.launcher, launcherIconName, palette.accent, 18, UDim2.fromOffset(15, 15))
+        for _, part in ipairs(launcherParts or {}) do bindAccent(style, part, tintIconPart) end
+    end
     local launcher = self.launcher
     launcher.InputBegan:Connect(function(input)
         local kind = input.UserInputType
@@ -1006,7 +1588,9 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
             moved = true
             self:PositionLauncher(center + delta)
         end, finish = function()
-            if not self.destroyed and drag.released and not moved then self:SetOpen(true) end
+            if self.destroyed then return end
+            if moved then self:QueueSave()
+            elseif drag.released then self:SetOpen(true) end
         end}
         self.pointerDrag = drag
     end)
@@ -1023,8 +1607,8 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     self.noticeLayout = stack(self.notifications, bounded(notificationSettings.Gap, 8, 0, 24))
     self:SetNotificationPosition(notificationSettings.Position or "TopRight")
 
-    self.sideSearch = frame(self.shell, palette.rail, {
-        Position = UDim2.fromOffset(0, 56), Size = UDim2.fromOffset(180, 51),
+    self.sideSearch = frame(navRegion, palette.rail, {
+        Position = UDim2.fromOffset(0, 56), Size = UDim2.fromOffset(180, 51), BackgroundTransparency = 1,
     })
     local searchButton = button(self.sideSearch, "", UDim2.fromOffset(158, 32), function() self:Search() end)
     searchButton.Position = UDim2.fromOffset(10, 9)
@@ -1038,34 +1622,41 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         TextColor3 = textColors.Muted, BackgroundColor3 = palette.rail, BackgroundTransparency = 0, Active = false,
     })
     round(shortcut, 4)
-    self.nav = create("ScrollingFrame", self.shell, {
-        BackgroundColor3 = palette.rail, BorderSizePixel = 0, CanvasSize = UDim2.fromOffset(0, 0),
-        ScrollBarThickness = 2, Position = UDim2.fromOffset(0, 56),
+    self.nav = scrollingFrame(navRegion, {
+        BackgroundColor3 = palette.rail, BackgroundTransparency = 1, BorderSizePixel = 0, CanvasSize = UDim2.fromOffset(0, 0),
+        ScrollBarThickness = 2, Position = UDim2.fromOffset(4, 56), ClipsDescendants = true,
     })
     create("UIPadding", self.nav, {
-        PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10),
-        PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8),
+        PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6),
+        PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 4),
     })
     self.navLayout = stack(self.nav, 3)
-    self.dock = frame(self.shell, palette.rail, {
-        Size = UDim2.fromOffset(160, 38), Position = UDim2.new(0, 10, 1, -48), Visible = false,
+    self.dock = frame(navRegion, palette.rail, {
+        Size = UDim2.fromOffset(160, 38), Position = UDim2.new(0, 10, 1, -48), Visible = false, BackgroundTransparency = 1,
     })
+    function self:RefreshNavigationSurface()
+        local textured = self.patternName ~= "Solid" and self.backgroundIntensity > 0
+        local transparency = textured and (0.30 + self.glassStrength * 0.38) * math.min(1, self.backgroundIntensity / 0.65) or 0
+        sidebar.BackgroundTransparency = transparency
+        mobileHeader.BackgroundTransparency = transparency
+        self.nav.BackgroundTransparency = self.compact and transparency or 1
+        sidebarEdge.Visible = not textured
+        headerEdge.Visible = not textured
+    end
     stack(self.dock, 4)
-    self.navDivider = frame(self.shell, palette.line, {
+    self.navDivider = frame(navRegion, palette.line, {
         Size = UDim2.new(0, 1, 1, 0), Position = UDim2.fromOffset(179, 0),
     })
     self.body = frame(self.shell, palette.background, { BackgroundTransparency = 1 })
-    -- Keep procedural patterns inside the rounded shell at all corner radii.
-    local patternInset = math.max(3, math.ceil(16 * style.cornerRadius / 12 * 0.30) + 2)
-    self.patternRoot = frame(self.body, palette.background, {Name = "ThemePattern", Position = UDim2.fromOffset(patternInset, patternInset), Size = UDim2.new(1,-2*patternInset,1,-2*patternInset), BackgroundTransparency = 1, ClipsDescendants = true, Visible = false, Active = false})
-    self.glassStrength = 0.85
-    self.patternName = "Solid"
     self.title = text(self.body, "TextLabel", "", 18, {
         Position = UDim2.fromOffset(16, 8), Size = UDim2.new(1, -72, 0, 38),
         TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = textColors.Heading,
     })
+    local pageBottomInset = self.resizable and 42 or 12
     self.pages = frame(self.body, palette.background, {
-        BackgroundTransparency = 1, ClipsDescendants = true, Position = UDim2.fromOffset(0, 60), Size = UDim2.new(1, 0, 1, -60),
+        BackgroundTransparency = 1, ClipsDescendants = true,
+        Position = UDim2.fromOffset(pageScrollInset, 60),
+        Size = UDim2.new(1, -2 * pageScrollInset, 1, -60 - pageBottomInset),
     })
     style.glassRoot = self.pages
 
@@ -1111,11 +1702,11 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         Position = UDim2.fromOffset(20, 99), Size = UDim2.new(1, -40, 0, 19),
         TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = textColors.Muted, Font = Enum.Font.GothamBold,
     })
-    self.results = create("ScrollingFrame", self.panel, {
+    self.results = scrollingFrame(self.panel, {
         BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, -32, 1, -166),
         Position = UDim2.fromOffset(16, 123), AutomaticCanvasSize = Enum.AutomaticSize.Y,
         CanvasSize = UDim2.fromOffset(0, 0), ScrollingDirection = Enum.ScrollingDirection.Y, ScrollBarThickness = 3,
-        ScrollBarImageColor3 = palette.line, ScrollBarImageTransparency = 0.28,
+        ScrollBarImageTransparency = 0.28,
     })
     stack(self.results, 4)
     create("UIPadding", self.results, {PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 2), PaddingRight = UDim.new(0, 5)})
@@ -1134,22 +1725,32 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         if enter and self.modal.Visible and self.firstResult then self.firstResult() end
     end)
 
-    function self:Resize(force: boolean?)
+    self.closeShield = create("TextButton", self.shell, {
+        Text = "", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
+        AutoButtonColor = false, Selectable = false, Modal = true, ZIndex = 40, Visible = false,
+    })
+
+    function self:Resize(force: boolean?, moveNavigation: boolean?)
         local width = self.shell.Size.X.Offset
-        headerHint.Visible = false
+        self:HideTooltip()
         local compact = self.mobile or width < 650
         local narrow = width < 460
         local navigationHidden = self.navigationHidden
-        local stacked = self.mobile or width - ((compact or navigationHidden) and 0 or 180) < 710
+        local stacked = self.mobile or width - ((compact or navigationHidden) and 0 or 180) < 620
         if self.compact == compact and self.narrow == narrow and self.stacked == stacked and not force then return end
+        local previousStacked = self.stacked
+        local slide = moveNavigation and self.isOpen and self.style.animations and self.compact == compact
         self.compact, self.narrow, self.stacked = compact, narrow, stacked
+        self:RefreshNavigationSurface()
+        self.navigationToken = (self.navigationToken or 0) + 1
+        local token = self.navigationToken
         self:CloseDropdown()
         findButton.Visible = compact or navigationHidden
         findCaption.Visible = not narrow
         findButton.Size = UDim2.fromOffset(narrow and 36 or 92, 36)
         findButton.Position = UDim2.new(1, narrow and -172 or -228, 0, 10)
         dragHandle.Size = UDim2.new(1, (compact or navigationHidden) and (narrow and -180 or -236) or -134, 1, 0)
-        sidebar.Visible = not compact and not navigationHidden
+        sidebar.Visible = not compact
         mobileHeader.Visible = compact or navigationHidden
         brandTitle.Size = compact and UDim2.new(1, -brandInset - (narrow and 182 or 238), 0, settings.Subtitle and 24 or 56)
             or UDim2.fromOffset(168 - brandInset, settings.Subtitle and 24 or 56)
@@ -1159,27 +1760,34 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         local dockHeight = #self.dockedTabs * 36 + math.max(0, #self.dockedTabs - 1) * 4
         self.dock.Size = UDim2.fromOffset(160, dockHeight)
         self.dock.Position = UDim2.new(0, 10, 1, -dockHeight - 12)
-        self.dock.Visible = not compact and not navigationHidden and dockHeight > 0
-        self.sideSearch.Visible = not compact and not navigationHidden
-        self.nav.Visible = not navigationHidden
-        self.nav.Position = UDim2.fromOffset(0, compact and 56 or 107)
-        self.nav.Size = compact and UDim2.new(1, 0, 0, 56)
-            or UDim2.new(0, 180, 1, -107 - (dockHeight > 0 and dockHeight + 20 or 0))
+        self.dock.Visible = not compact and dockHeight > 0
+        self.sideSearch.Visible = not compact
+        self.nav.ScrollingEnabled = not navigationHidden
+        self.nav.Position = UDim2.fromOffset(4, compact and 56 or 107)
+        self.nav.Size = compact and UDim2.new(1, -8, 0, 53)
+            or UDim2.new(0, 172, 1, -115 - (dockHeight > 0 and dockHeight + 20 or 0))
         self.navLayout.FillDirection = compact and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical
         self.nav.ScrollingDirection = compact and Enum.ScrollingDirection.X or Enum.ScrollingDirection.Y
         self.nav.AutomaticCanvasSize = compact and Enum.AutomaticSize.X or Enum.AutomaticSize.Y
-        self.navDivider.Visible = not navigationHidden
         self.navDivider.Size = compact and UDim2.new(1, 0, 0, 1) or UDim2.new(0, 1, 1, 0)
         self.navDivider.Position = compact and UDim2.fromOffset(0, 111) or UDim2.fromOffset(179, 0)
         local left = (compact or navigationHidden) and 0 or 180
         local topInset = navigationHidden and 56 or compact and 112 or 0
-        self.body.Position = UDim2.fromOffset(left, topInset)
-        self.body.Size = UDim2.new(1, -left, 1, -topInset)
+        local regionPosition = UDim2.fromOffset(navigationHidden and not compact and -180 or 0, navigationHidden and compact and -56 or 0)
+        local duration = slide and 0.25 or 0
+        local layoutStacked = stacked
+        if slide then layoutStacked = previousStacked end
+        local transitionDirection = Enum.EasingDirection.InOut
+        navRegion.Visible = not navigationHidden or slide == true
+        animate(self.body, duration, {
+            Position = UDim2.fromOffset(left, topInset), Size = UDim2.new(1, -left, 1, -topInset),
+        }, Enum.EasingStyle.Cubic, nil, transitionDirection)
+        if not slide then animate(navRegion, 0, {Position = regionPosition}) end
         for _, tab in ipairs(self.tabs) do
             local parent = not compact and tab.docked and self.dock or self.nav
             if tab.button.Parent ~= parent then tab.button.Parent = parent end
             tab.button.Size = compact and UDim2.fromOffset(118, 40) or UDim2.new(1, 0, 0, 36)
-            local singleColumn = stacked or tab.preferredColumns == 1
+            local singleColumn = layoutStacked or tab.preferredColumns == 1
             if tab.compact ~= singleColumn then
                 tab.compact = singleColumn
                 tab.columns.Visible = not singleColumn
@@ -1188,11 +1796,18 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
                 end
             end
         end
+        if slide then
+            animate(navRegion, duration, {Position = regionPosition}, Enum.EasingStyle.Cubic, function()
+                if self.destroyed or self.navigationToken ~= token then return end
+                if stacked ~= previousStacked then self:Resize(true) else navRegion.Visible = not navigationHidden end
+            end, transitionDirection)
+        end
     end
 
     self.shell:GetPropertyChangedSignal("Size"):Connect(function() self:Resize() end)
     self.viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() self:FitWindow() end)
     table.insert(self.connections, UserInputService.InputBegan:Connect(function(input, processed)
+        if self.closing then return end
         local key = input.KeyCode
         if self.bindCapture then
             if input.UserInputType == Enum.UserInputType.Keyboard and key ~= Enum.KeyCode.Unknown then
@@ -1221,6 +1836,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         end
     end))
     table.insert(self.connections, UserInputService.InputChanged:Connect(function(input)
+        if self.tooltipSource and input.UserInputType == Enum.UserInputType.MouseMovement then self:PlaceTooltip() end
         local drag = self.pointerDrag
         if not drag then return end
         if input == drag.input or (drag.input.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement) then
@@ -1240,11 +1856,18 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         if not UserInputService:GetFocusedTextBox() then self:SetOpen(not self.isOpen) end
     end))
     table.insert(self.connections, UserInputService.WindowFocusReleased:Connect(function()
+        self:HideTooltip()
         table.clear(pressedKeys)
         self:ReleasePointer()
     end))
+    if UserInputService.TouchEnabled then
+        table.insert(self.connections, UserInputService.TouchTap:Connect(function(positions, processed)
+            if not processed and #positions == 2 and not self.launcherEnabled and not self.isOpen then self:SetOpen(true) end
+        end))
+    end
     self.gui.Destroying:Connect(function()
         if self.destroyed then return end
+        self:FlushSettings()
         self.pointerDrag = nil
         self.destroyed = true
         for target in pairs(runningTweens) do
@@ -1263,31 +1886,40 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         end
         table.clear(style.iconImages)
         if style.wheelImage then style.wheelImage:Destroy() end
+        if style.gripImage then style.gripImage:Destroy() end
         table.clear(style.corners)
         table.clear(style.accentBindings)
+        table.clear(self.textRows)
     end)
     self:FitWindow()
     self:Resize()
-    self:SetOpen(settings.OpenOnLoad ~= false)
     return self
 end
 
 local function fitAxis(viewport: number, preferred: number, minimum: number, maximum: number, maximized: boolean): number
-    local available = math.max(1, viewport - 24)
+    local available = math.max(1, math.floor(viewport))
     if maximized then return available end
     local upper = math.min(available, math.max(1, maximum))
     local lower = math.min(upper, math.max(1, minimum))
     return math.round(math.clamp(preferred, lower, upper))
 end
 
+local function fittedOrigin(origin: number, extent: number, viewport: number): number
+    return math.clamp(origin, 0, math.max(0, viewport - extent))
+end
+
+local function fittedCenter(center: number, extent: number, viewport: number): number
+    return fittedOrigin(center - extent / 2, extent, viewport) + math.min(extent, viewport) / 2
+end
+
 function Window:PositionLauncher(center: Vector2?)
     if self.destroyed or not self.launcher then return end
     local size = self.viewport.AbsoluteSize
     if size.X <= 0 or size.Y <= 0 then return end
-    local p = center or self.launcherCenter or Vector2.new(size.X - 40, size.Y / 2)
-    local margin = 32
-    local x = size.X < 2*margin and size.X/2 or math.clamp(p.X, margin, size.X-margin)
-    local y = size.Y < 2*margin and size.Y/2 or math.clamp(p.Y, margin, size.Y-margin)
+    local width, height = self.launcher.Size.X.Offset, self.launcher.Size.Y.Offset
+    local p = center or self.launcherCenter or Vector2.new(size.X - width / 2 - 16, size.Y / 2)
+    local x = fittedCenter(p.X, width, size.X)
+    local y = fittedCenter(p.Y, height, size.Y)
     self.launcher.Position = UDim2.fromOffset(x, y)
     if center or self.launcherCenter then self.launcherCenter = Vector2.new(x, y) end
 end
@@ -1298,16 +1930,20 @@ function Window:FitWindow()
     if viewport.X <= 0 or viewport.Y <= 0 then return end
     self:PositionLauncher()
     local scale = self.uiScale
-    local width = fitAxis((viewport.X - 24) / scale + 24, self.preferredSize.X, self.minSize.X, self.maxSize.X, self.maximized)
-    local height = fitAxis((viewport.Y - 24) / scale + 24, self.preferredSize.Y, self.minSize.Y, self.maxSize.Y, self.maximized)
+    local gripSize = math.max(44, math.ceil(28 / scale))
+    self.grip.Size = UDim2.fromOffset(gripSize, gripSize)
+    local width = fitAxis(viewport.X / scale, self.preferredSize.X, self.minSize.X, self.maxSize.X, self.maximized)
+    local height = fitAxis(viewport.Y / scale, self.preferredSize.Y, self.minSize.Y, self.maxSize.Y, self.maximized)
     local w, h = width * scale, height * scale
     local position = self.windowPosition
     local left = viewport.X * position.X.Scale + position.X.Offset - w / 2
     local top = viewport.Y * position.Y.Scale + position.Y.Offset - h / 2
     if self.manualOrigin and not self.maximized then left, top = self.manualOrigin.X, self.manualOrigin.Y end
-    left = math.clamp(left, 12, math.max(12, viewport.X - w - 12))
-    top = math.clamp(top, 12, math.max(12, viewport.Y - h - 12))
+    left = fittedOrigin(left, w, viewport.X)
+    top = fittedOrigin(top, h, viewport.Y)
+    if self.manualOrigin and not self.maximized then self.manualOrigin = Vector2.new(left, top) end
     self.shell.Size = UDim2.fromOffset(width, height)
+    self.updateGripShape()
     self.shell.Position = UDim2.fromOffset(left + w / 2, top + h / 2)
     if self.Resize then self:Resize() end
 end
@@ -1321,14 +1957,18 @@ end
 function Window:SetTabBarVisible(visible: boolean)
     if self.destroyed or self.navigationHidden ~= visible then return end
     self.navigationHidden = not visible
+    self:QueueSave()
+    if self.navigationToggle then self.navigationToggle.Set(visible, true) end
     tintIcon(self.navigationIcon, self.navigationHidden and self.style.theme.accent or self.style.textColors.Muted)
-    self:Resize(true)
+    self:Resize(true, true)
 end
 
 function Window:SetDescriptionsVisible(visible: boolean)
     if self.destroyed or self.descriptionsVisible == visible then return end
     self:CloseDropdown()
     self.descriptionsVisible = visible
+    self:QueueSave()
+    if self.descriptionsToggle then self.descriptionsToggle.Set(visible, true) end
     tintIcon(self.descriptionIcon, visible and self.style.theme.accent or self.style.textColors.Muted)
     for _, record in ipairs(self.records) do
         if record.setDescription then record.setDescription(visible) end
@@ -1351,11 +1991,13 @@ function Window:SetSize(size: Vector2)
         bounded(size.Y, self.initialSize.Y, math.min(minSize.Y, maxSize.Y), maxSize.Y)
     )
     self:SetMaximized(false)
+    self:QueueSave()
 end
 
 function Window:SetUIScale(value: number)
     if self.destroyed then return end
     self.uiScale = bounded(value, 1, 0.25, 1)
+    self:QueueSave()
     if self.isOpen then animate(self.openScale, 0, {Scale = self.uiScale}) end
     self:FitWindow()
 end
@@ -1369,6 +2011,146 @@ end
 function Window:SetToggleKey(key: Enum.KeyCode)
     table.clear(self.toggleKeys)
     table.insert(self.toggleKeys, key)
+    self:QueueSave()
+end
+
+
+function Window:SnapshotSettings()
+    local values = table.clone(self.loadedValues)
+    for key, control in pairs(self.savedControls) do values[key] = control.Read() end
+    local keys = {}
+    for index, key in ipairs(self.toggleKeys) do keys[index] = key.Name end
+    return {version = 1, values = values, ui = {
+        size = packVector(self.preferredSize), origin = packVector(self.manualOrigin), launcher = packVector(self.launcherCenter),
+        scale = self.uiScale, showLauncher = self.launcherEnabled, toggleKeys = keys,
+        autoHide = self.autoHide, font = self.style.fontChoice, compactText = self.style.compactText,
+        autoRejoin = self.autoRejoin == true, autoExecuteOnTeleport = self.autoExecuteOnTeleport == true,
+        animations = self.style.animations, speed = self.style.animationSpeed, radius = self.style.cornerRadius,
+        palette = self.paletteName, accent = packColor(self.style.theme.accent), surface = packColor(self.surfaceTint),
+        pattern = self.patternName, glass = self.glassStrength, patternMotion = self.patternMotion ~= false,
+        backgroundIntensity = self.backgroundIntensity,
+        notification = self.notificationPosition, showTabBar = not self.navigationHidden, descriptions = self.descriptionsVisible,
+        activeTab = self.pendingTabName or (self.active and self.active.name), tabScroll = table.clone(self.tabOffsets),
+    }}
+end
+
+function Window:FlushSettings()
+    if not self.settingsStore or not self.settingsDirty or self.applyingSettings then return true end
+    if self.saveThread then task.cancel(self.saveThread); self.saveThread = nil end
+    local saved = self.settingsStore.Save(self.settingsScope, self:SnapshotSettings())
+    self.settingsDirty = not saved
+    if self.settingsStatus then self.settingsStatus.Text = saved and "Changes saved automatically." or "Could not write settings to storage." end
+    if not saved and not self.saveFailure and self.isOpen and not self.closing then
+        self:Notify({Kind = "Error", Title = "Autosave failed", Text = "Could not write settings to storage."})
+    end
+    self.saveFailure = not saved
+    return saved
+end
+
+function Window:QueueSave()
+    if not self.settingsStore or self.applyingSettings or self.destroyed then return end
+    self.settingsDirty = true
+    self.saveAt = os.clock() + 0.35
+    if self.saveThread then return end
+    local function flushWhenIdle()
+        self.saveThread = nil
+        if self.destroyed then return end
+        local delay = self.saveAt - os.clock()
+        if delay > 0 then self.saveThread = task.delay(delay, flushWhenIdle) else self:FlushSettings() end
+    end
+    self.saveThread = task.delay(0.35, flushWhenIdle)
+end
+
+function Window:ApplySettings(profile)
+    self.applyingSettings = true
+    self.loadedValues = type(profile.values) == "table" and profile.values or {}
+    local defaults = self.settingsDefaults.ui
+    local ui = type(profile.ui) == "table" and profile.ui or {}
+    local function bool(key)
+        local value = ui[key]
+        if type(value) == "boolean" then return value end
+        return defaults[key]
+    end
+    local function number(key)
+        local value = ui[key]
+        return configNumber(value) and value or defaults[key]
+    end
+    self:SetAnimations(bool("animations"))
+    self:SetAnimationSpeed(number("speed"))
+    self:SetCornerRadius(number("radius"))
+    self:SetLauncherVisible(bool("showLauncher"))
+    self:SetAutoHide(bool("autoHide"))
+    self:SetAutoExecuteOnTeleport(bool("autoExecuteOnTeleport"))
+    self:SetAutoRejoin(bool("autoRejoin"))
+    self:SetCompactText(bool("compactText"))
+    if not self:SetFont(ui.font) then self:SetFont(defaults.font) end
+    self:SetTabBarVisible(bool("showTabBar"))
+    self:SetDescriptionsVisible(bool("descriptions"))
+    self:SetPatternMotion(bool("patternMotion"))
+    if type(ui.palette) ~= "string" or not self:SetPalette(ui.palette) then
+        self.paletteName, self.surfaceTint = nil, nil
+        setPalette(self, self.settingsBaseTheme)
+        self.themeSelector.Set("Graphite", true)
+        self.surfacePicker.Set(self.style.theme.background)
+    end
+    local tint = configColor(ui.surface)
+    if tint then self:SetSurfaceColor(tint) end
+    local accent = configColor(ui.accent)
+    if accent then self:SetAccentColor(accent) end
+    self:SetBackgroundIntensity(number("backgroundIntensity"))
+    if type(ui.pattern) ~= "string" or not self:SetPattern(ui.pattern) then self:SetPattern(defaults.pattern) end
+    self:SetGlassStrength(number("glass"))
+    if type(ui.notification) ~= "string" or not self:SetNotificationPosition(ui.notification) then
+        self:SetNotificationPosition(defaults.notification)
+    end
+    local keys = {}
+    local storedKeys = type(ui.toggleKeys) == "table" and ui.toggleKeys or defaults.toggleKeys
+    for _, key in ipairs(Enum.KeyCode:GetEnumItems()) do
+        if key ~= Enum.KeyCode.Unknown and table.find(storedKeys, key.Name) then
+            keys[table.find(storedKeys, key.Name)] = key
+        end
+    end
+    local validKeys = {}
+    for index = 1, #storedKeys do if keys[index] then table.insert(validKeys, keys[index]) end end
+    if #validKeys == 0 then validKeys = table.clone(self.settingsDefaultKeys) end
+    table.clear(self.toggleKeys)
+    for _, key in ipairs(validKeys) do table.insert(self.toggleKeys, key) end
+    self:SetUIScale(number("scale"))
+    self.manualOrigin = configVector(ui.origin)
+    self.launcherCenter = configVector(ui.launcher)
+    self:SetSize(configVector(ui.size) or configVector(defaults.size))
+    self:RestoreNavigation(ui.activeTab, ui.tabScroll)
+    self.syncSettingControls()
+    for key, control in pairs(self.savedControls) do
+        local ok, reason = pcall(control.Apply, self.loadedValues[key])
+        if not ok then warn("[Graphite] Could not apply setting " .. key .. ": " .. tostring(reason)) end
+    end
+    self.applyingSettings = false
+end
+
+function Window:SetSettingsScope(scope: string)
+    if not self.settingsStore or scope == self.settingsScope then return end
+    if scope ~= "Per account" and scope ~= "For all accounts" then return end
+    if self.configBusy then
+        self.scopeSelector.Set(self.settingsScope, true)
+        return
+    end
+    if not self:FlushSettings() or not self.settingsStore.SaveScope(scope) then
+        self.scopeSelector.Set(self.settingsScope, true)
+        self.settingsStatus.Text = "Could not change where settings are saved."
+        if not self.saveFailure then self:Notify({Kind = "Error", Title = "Save scope", Text = self.settingsStatus.Text}) end
+        return
+    end
+    self.settingsScope = scope
+    local profile = self.settingsStore.Load(scope)
+    if profile then
+        self:ApplySettings(profile)
+        self.settingsStatus.Text = "Saved settings loaded."
+    else
+        self:QueueSave()
+    end
+    if self.refreshConfigs then self.refreshConfigs(true) end
+    self:Notify({Kind = "Info", Title = "Save scope", Text = "Now saving " .. string.lower(scope) .. "."})
 end
 
 function Window:RequestClose()
@@ -1378,47 +2160,236 @@ function Window:RequestClose()
     })
 end
 
-function Window:Destroy()
-    if not self.destroyed then self.gui:Destroy() end
+function Window:AnimatePresentation(visible: boolean, finished: (() -> ())?)
+    local duration = visible and 0.29 or 0.24
+    local direction = visible and Enum.EasingDirection.Out or Enum.EasingDirection.InOut
+    local targetScale = self.uiScale * (visible and 1 or 0.08)
+    animate(self.openScale, duration, {Scale = targetScale}, Enum.EasingStyle.Cubic, finished, direction)
+end
+
+function Window:Destroy(immediate: boolean?)
+    if self.destroyed then return end
+    if immediate or not self.shell.Visible or not self.style.animations then
+        self.gui:Destroy()
+        return
+    end
+    if self.closing then return end
+    self.closing = true
+    self.isOpen = false
+    self.openToken = (self.openToken or 0) + 1
+    self:ReleasePointer()
+    self:HideTooltip()
+    self.closeShield.Visible = true
+    self.launcher.Visible = false
+    self:AnimatePresentation(false, function()
+        if not self.destroyed then self.gui:Destroy() end
+    end)
 end
 
 function Window:SetOpen(visible: boolean)
-    if self.destroyed or self.isOpen == visible then return end
+    if self.destroyed or self.closing or self.isOpen == visible then return end
     self.isOpen = visible
     self.openToken = (self.openToken or 0) + 1
     local token = self.openToken
     if visible then
         self.launcher.Visible = false
+        self.closeShield.Visible = false
         local wasVisible = self.shell.Visible
+        if not wasVisible then
+            self.openScale.Scale = self.uiScale * (self.style.animations and 0.92 or 1)
+        end
         self.shell.Visible = true
         self:FitWindow()
-        if not wasVisible or token == 1 then self.openScale.Scale = self.uiScale * (self.style.animations and 0.94 or 1) end
-        animate(self.openScale, 0.26, {Scale = self.uiScale}, Enum.EasingStyle.Quart)
+        if self.active then self:ScheduleTabScroll(self.active) end
+        self:AnimatePresentation(true)
     else
+        if self.active then
+            local tab = self.active
+            if tab.pendingScroll == nil then tab.pendingScroll = self.tabOffsets[tab.name] end
+            self:StopTabScroll(tab, true)
+        end
         self:ReleasePointer()
-        if self.bindCapture then local callback=self.bindCapture; self.bindCapture=nil; callback(nil) end
-        self:CloseModal(true)
-        self.launcher.Visible = true
-        animate(self.openScale, 0.18, {Scale = self.uiScale * 0.94}, Enum.EasingStyle.Quad, function()
-            if not self.destroyed and self.openToken == token then self.shell.Visible = false end
+        if self.bindCapture then local callback = self.bindCapture; self.bindCapture = nil; callback(nil) end
+        self:CloseModal()
+        local function finish()
+            if self.destroyed or self.openToken ~= token then return end
+            self.shell.Visible = false
+            self.closeShield.Visible = false
+            self.launcher.Visible = self.launcherEnabled
+        end
+        if self.shell.Visible then
+            self.closeShield.Visible = true
+            self:AnimatePresentation(false, finish)
+        else
+            finish()
+        end
+    end
+end
+
+function Window:SetLauncherVisible(enabled: boolean)
+    self.launcherEnabled = enabled == true
+    if self.launcherToggle then self.launcherToggle.Set(self.launcherEnabled, true) end
+    self.launcher.Visible = self.launcherEnabled and self.isOpen == false and not self.shell.Visible and not self.closing
+    self:QueueSave()
+end
+
+function Window:SetAutoExecuteOnTeleport(enabled: boolean)
+    if self.destroyed then return end
+    local session = self.session
+    local supported = session and session.queue and type(session.script) == "string" and session.script:find("%S")
+    self.autoExecuteOnTeleport = enabled == true and supported and true or false
+    if self.teleportToggle then self.teleportToggle.Set(self.autoExecuteOnTeleport, true) end
+    if enabled and not supported and not self.applyingSettings then
+        local message = not session or type(session.script) ~= "string" or not session.script:find("%S")
+        if message then
+            message = "Set TeleportScript in CreateWindow to the code that recreates your interface."
+        else
+            message = "This environment does not provide queue_on_teleport."
+        end
+        self:Notify({Kind = "Warning", Title = "Auto Execute", Text = message})
+    end
+    self:QueueSave()
+end
+
+function Window:SetAutoRejoin(enabled: boolean)
+    if self.destroyed then return end
+    self.autoRejoin = enabled == true and self.session and self.session.promptSupported == true or false
+    if self.rejoinToggle then self.rejoinToggle.Set(self.autoRejoin, true) end
+    if not self.autoRejoin and self.session and self.session.retry then
+        task.cancel(self.session.retry)
+        self.session.retry = nil
+    end
+    if enabled and not self.autoRejoin and not self.applyingSettings then
+        self:Notify({Kind = "Warning", Title = "Auto Rejoin", Text = "Disconnect detection is unavailable in this environment."})
+    end
+    if self.autoRejoin then
+        task.defer(function()
+            if self.destroyed or self.closing or not self.autoRejoin then return end
+            local ok, prompt = pcall(function()
+                local root = game:GetService("CoreGui"):FindFirstChild("RobloxPromptGui")
+                return root and root:FindFirstChild("ErrorPrompt", true)
+            end)
+            if ok and prompt then self.session.rejoin() end
         end)
     end
+    self:QueueSave()
+end
+
+function Window:StartSession(options)
+    local player = Players.LocalPlayer
+    if not player then return end
+    local environment = getfenv()
+    local environments = {environment, _G}
+    if type(environment.getgenv) == "function" then
+        local ok, globals = pcall(environment.getgenv)
+        if ok and type(globals) == "table" then table.insert(environments, globals) end
+    end
+    local queue
+    for _, globals in ipairs(environments) do
+        for _, name in ipairs({"queue_on_teleport", "queueonteleport"}) do
+            if type(globals[name]) == "function" then queue = globals[name]; break end
+        end
+        if not queue and type(globals.syn) == "table" and type(globals.syn.queue_on_teleport) == "function" then
+            queue = globals.syn.queue_on_teleport
+        end
+        if queue then break end
+    end
+    local service = game:GetService("TeleportService")
+    local session = {queue = type(queue) == "function" and queue or nil, script = options.TeleportScript}
+    self.session = session
+    local function rejoin()
+        if not self.autoRejoin or self.destroyed or self.closing or session.retry then return end
+        self:Notify({Kind = "Info", Title = "Rejoining", Text = "Disconnected. Attempting to reconnect."})
+        session.retry = task.defer(function()
+            for attempt = 1, 5 do
+                if not self.autoRejoin or self.destroyed or self.closing then break end
+                local ok, message = pcall(service.Teleport, service, game.PlaceId, player)
+                if not ok then self:Notify({Kind = "Warning", Title = "Rejoin attempt " .. attempt, Text = tostring(message)}) end
+                task.wait(math.min(10 * attempt, 30))
+            end
+            session.retry = nil
+            if self.autoRejoin and not self.destroyed and not self.closing then
+                self:Notify({Kind = "Warning", Title = "Auto Rejoin", Text = "Reconnect attempts exhausted. Toggle Auto Rejoin to retry."})
+            end
+        end)
+    end
+    session.rejoin = rejoin
+    local ok, connection = pcall(function()
+        return game:GetService("CoreGui").DescendantAdded:Connect(function(child)
+            if child.Name == "ErrorPrompt" and child:FindFirstAncestor("RobloxPromptGui") then rejoin() end
+        end)
+    end)
+    session.promptSupported = ok
+    if ok then table.insert(self.connections, connection) end
+    table.insert(self.connections, player.OnTeleport:Connect(function(state)
+        if self.destroyed or self.closing then return end
+        if state == Enum.TeleportState.Failed then session.queued = false; return end
+        if state ~= Enum.TeleportState.Started or session.queued then return end
+        self:FlushSettings()
+        if not self.autoExecuteOnTeleport then return end
+        local key = "GraphiteTeleport_" .. (options.Id or "CustomScriptUI")
+        local payload = string.format(
+            "local e = getgenv and getgenv() or _G local k = %q local j = game.JobId if e[k] == j then return end e[k] = j local f, m = loadstring(%q) if not f then e[k] = nil error(m, 0) end local o, r = pcall(f) if not o then e[k] = nil error(r, 0) end",
+            key, session.script
+        )
+        session.queued = true
+        local queued, message = pcall(session.queue, payload)
+        if not queued then
+            session.queued = false
+            self:Notify({Kind = "Error", Title = "Auto Execute", Text = tostring(message)})
+        end
+    end))
+    self.gui.Destroying:Once(function()
+        if session.retry then task.cancel(session.retry); session.retry = nil end
+    end)
+end
+
+function Window:SetAutoHide(enabled: boolean)
+    if self.destroyed then return end
+    self.autoHide = enabled == true
+    if self.autoHideToggle then self.autoHideToggle.Set(self.autoHide, true) end
+    self:QueueSave()
+end
+
+function Window:SetCompactText(enabled: boolean)
+    if self.destroyed or self.style.compactText == enabled then return end
+    self.style.compactText = enabled
+    for _, fit in pairs(self.textRows) do fit() end
+    if self.compactTextToggle then self.compactTextToggle.Set(enabled, true) end
+    self:QueueSave()
+end
+
+function Window:SetFont(name: string?)
+    if self.destroyed or (name ~= "Default" and not uiFonts[name]) then return false end
+    if self.style.fontChoice == name then return true end
+    self.style.fontChoice = name
+    self:HideTooltip()
+    for _, object in ipairs(self.gui:GetDescendants()) do
+        local role = object:GetAttribute("GraphiteFontRole")
+        if role then object.Font = fontForRole(self.style, role) end
+    end
+    if self.fontSelector then self.fontSelector.Set(name, true) end
+    self:QueueSave()
+    return true
 end
 
 function Window:SetAnimations(enabled: boolean)
     self.style.animations = enabled == true
+    self:QueueSave()
 end
 
 function Window:SetAnimationSpeed(speed: number)
     self.style.animationSpeed = bounded(speed, 1, 0.25, 4)
+    self:QueueSave()
 end
 
 function Window:SetCornerRadius(radius: number)
     if self.destroyed then return end
     local style = self.style
     style.cornerRadius = bounded(radius, style.cornerRadius, 0, 24)
+    self:QueueSave()
     if self.patternRoot then
-        local inset = math.max(3, math.ceil(16 * style.cornerRadius / 12 * 0.30) + 2)
+        local inset = patternCornerInset(math.round(16 * style.cornerRadius / 12))
         self.patternRoot.Position = UDim2.fromOffset(inset, inset)
         self.patternRoot.Size = UDim2.new(1,-2*inset,1,-2*inset)
     end
@@ -1427,6 +2398,7 @@ function Window:SetCornerRadius(radius: number)
             corner.CornerRadius = UDim.new(0, math.round(baseRadius * style.cornerRadius / 12))
         end
     end
+    if self.updateGripShape then self.updateGripShape() end
 end
 
 function Window:SetAccentColor(color: Color3, surface: Color3?)
@@ -1436,16 +2408,21 @@ function Window:SetAccentColor(color: Color3, surface: Color3?)
     if style.textColors.NavigationActive == theme.accent then style.textColors.NavigationActive = color end
     if style.textColors.NotificationTitle == theme.accent then style.textColors.NotificationTitle = color end
     theme.accent = color
+    self:QueueSave()
+    if self.accentPicker then self.accentPicker.Set(color) end
     if self.descriptionsVisible then tintIcon(self.descriptionIcon, color) end
     if self.navigationHidden then tintIcon(self.navigationIcon, color) end
     theme.accentSurface = surface or theme.rail:Lerp(color, 0.14)
+    if self.entries and self.searchIndex then self:MoveSearchSelection(0, self.searchIndex, true, true) end
     for object, apply in pairs(style.accentBindings) do
         if object.Parent then apply(object, color, theme.accentSurface) end
     end
+    for _, notice in ipairs(self.notices) do
+        if notice.restyle then notice.restyle(false) end
+    end
+    for _, tab in ipairs(self.tabs) do self:PaintTabSurface(tab, 0) end
     if self.active then
         local tab = self.active
-        if tab.stroke then animate(tab.stroke, 0.15, {Color = color}) end
-        animate(tab.button, 0.15, {BackgroundColor3 = theme.accentSurface})
         local tint = style.textColors.NavigationActive
         tab.button.TextColor3 = tint
         if tab.caption then tab.caption.TextColor3 = tint end
@@ -1454,21 +2431,49 @@ function Window:SetAccentColor(color: Color3, surface: Color3?)
 end
 
 function Window:SetTheme(name: string)
-    -- Background-only themes; accept legacy names as aliases.
     local preset = themePresets[name]
-    return self:SetPattern(preset and preset.pattern or name)
+    if self.destroyed then return false end
+    if not preset then return self:SetPattern(name) end
+    self:SetPalette(name)
+    return self:SetPattern(preset.pattern)
 end
 
 function Window:SetPalette(name: string)
     if self.destroyed or not themePresets[name] then return false end
-    setPalette(self, themePresets[name])
+    local preset = themePresets[name]
+    self.paletteName = name
+    self.surfaceTint = nil
+    setPalette(self, preset)
+    if self.surfacePicker then self.surfacePicker.Set(preset.background) end
+    if self.themeSelector then self.themeSelector.Set(name, true) end
     return true
+end
+
+function Window:SetBackgroundIntensity(value: number)
+    if self.destroyed then return end
+    local current = bounded(value, 0.85, 0, 1)
+    local wasVisible = self.patternRoot.Visible
+    self.backgroundIntensity = current
+    animate(self.patternShade, 0, {BackgroundTransparency = current})
+    self.patternRoot.Visible = self.patternName ~= "Solid" and current > 0
+    if wasVisible ~= self.patternRoot.Visible then
+        self:SetGlassStrength(self.glassStrength)
+    else
+        self:RefreshNavigationSurface()
+        self:QueueSave()
+    end
+    if self.backgroundSlider then self.backgroundSlider.Set(current * 100, true) end
 end
 
 function Window:SetGlassStrength(value: number)
     if self.destroyed then return end
     self.glassStrength = bounded(value, 0.85, 0, 1)
-    self.style.glassAmount = self.patternName == "Solid" and 0 or self.glassStrength
+    self:QueueSave()
+    local textured = self.patternName ~= "Solid" and self.backgroundIntensity > 0
+    self.shellGradient.Enabled = not textured
+    self.style.glassAmount = textured and self.glassStrength or 0
+    self:RefreshNavigationSurface()
+    for _, tab in ipairs(self.tabs) do self:PaintTabSurface(tab, 0) end
     for object, refresh in pairs(self.style.glassBindings) do
         if object.Parent then refresh() end
     end
@@ -1476,7 +2481,13 @@ end
 
 function Window:SetPattern(name: string)
     if self.destroyed or not table.find(patternNames, name) then return false end
-    if self.patternName ~= name then installPattern(self, name) end
+    if self.patternName ~= name then
+        installPattern(self, name)
+        if self.patternRoot.Visible and self.isOpen and self.style.animations then
+            animate(self.patternShade, 0, {BackgroundTransparency = 0})
+            animate(self.patternShade, 0.28, {BackgroundTransparency = self.backgroundIntensity})
+        end
+    end
     self:SetGlassStrength(self.glassStrength)
     if self.patternSelector then self.patternSelector.Set(name, true) end
     return true
@@ -1484,14 +2495,19 @@ end
 
 function Window:SetPatternMotion(enabled: boolean)
     self.patternMotion = enabled == true
+    self:QueueSave()
 end
 
 function Window:SetSurfaceColor(color: Color3)
     if self.destroyed or typeof(color) ~= "Color3" then return end
-    local function tone(level, amount)
-        return Color3.fromRGB(level, level, level + 1):Lerp(color, amount)
+    self.surfaceTint = color
+    if self.surfacePicker then self.surfacePicker.Set(color) end
+    local hue, saturation, brightness = color:ToHSV()
+    local function tone(level: number, strength: number)
+        return Color3.fromHSV(hue, saturation * strength, level + 0.11 * brightness)
     end
-    setPalette(self, {rail = tone(17,0.12), background = tone(22,0.16), card = tone(28,0.20), control = tone(38,0.23), line = tone(75,0.22)})
+    setPalette(self, {rail = tone(0.08, 0.43), background = tone(0.11, 0.48), card = tone(0.15, 0.52),
+        control = tone(0.20, 0.55), line = tone(0.32, 0.48)})
 end
 
 function Window:SetNotificationPosition(position: NotificationPosition)
@@ -1502,6 +2518,8 @@ function Window:SetNotificationPosition(position: NotificationPosition)
     local anchor = positions[position]
     if not anchor then return false end
     local margin = self.noticeMargin
+    self.notificationPosition = position
+    self:QueueSave()
     self.notifications.AnchorPoint = anchor
     self.notifications.Position = UDim2.new(
         anchor.X, math.max(0, margin.X) * (1 - 2 * anchor.X),
@@ -1515,12 +2533,11 @@ end
 
 -- From Uiverse.io by Cybercom682 - https://uiverse.io/Cybercom682/empty-wolverine-58
 -- MIT License, Copyright (c) Cybercom682
--- Native Luau adaptation of the dark alert cards. Semantic colors are independent of the UI accent.
-local alertPalettes = {
-    Success = {fill = Color3.fromRGB(20, 83, 45), hover = Color3.fromRGB(22, 101, 52), edge = Color3.fromRGB(21, 128, 61), icon = Color3.fromRGB(74, 222, 128), text = Color3.fromRGB(220, 252, 231)},
-    Info = {fill = Color3.fromRGB(30, 58, 138), hover = Color3.fromRGB(30, 64, 175), edge = Color3.fromRGB(29, 78, 216), icon = Color3.fromRGB(96, 165, 250), text = Color3.fromRGB(219, 234, 254)},
-    Warning = {fill = Color3.fromRGB(113, 63, 18), hover = Color3.fromRGB(133, 77, 14), edge = Color3.fromRGB(161, 98, 7), icon = Color3.fromRGB(250, 204, 21), text = Color3.fromRGB(254, 249, 195)},
-    Error = {fill = Color3.fromRGB(127, 29, 29), hover = Color3.fromRGB(153, 27, 27), edge = Color3.fromRGB(185, 28, 28), icon = Color3.fromRGB(248, 113, 113), text = Color3.fromRGB(254, 226, 226)},
+local noticeKinds = {
+    Success = {color = Color3.fromRGB(103, 232, 160), icon = "check"},
+    Info = {icon = "info"},
+    Warning = {color = Color3.fromRGB(255, 206, 111), icon = "alert"},
+    Error = {color = Color3.fromRGB(255, 133, 151), icon = "alert"},
 }
 
 function Window:Notify(options: NotificationOptions)
@@ -1528,18 +2545,16 @@ function Window:Notify(options: NotificationOptions)
     local settings = self.notificationSettings
     local kind = options.Kind or options.Title or "Info"
     if kind == "Information" then kind = "Info" end
-    local colors = alertPalettes[kind] or alertPalettes.Info
-    local base = options.BackgroundColor or colors.fill
-    local hoverColor = options.BackgroundColor and base:Lerp(Color3.new(1, 1, 1), 0.10) or colors.hover
+    local tones = noticeKinds[kind] or noticeKinds.Info
+    local title = options.Title or (noticeKinds[kind] and kind or "Info")
+    local iconName = resolveIcon(options.Icon or settings.Icon) or tones.icon
     local dismissible = options.Dismissible
     if dismissible == nil then dismissible = settings.Dismissible ~= false end
     local duration = bounded(options.Duration or settings.Duration, 4, 0, 120)
-    local message = (options.Title or (alertPalettes[kind] and kind or "Info")) .. " - " .. options.Text
-    local iconName = resolveIcon(options.Icon) or "info"
-    local foreground = options.TextColor or colors.text
     for _, existing in ipairs(self.notices) do
-        if existing.kind == kind and existing.message == message and existing.base == base
-            and existing.foreground == foreground and existing.iconName == iconName
+        if existing.kind == kind and existing.title == title and existing.message == options.Text
+            and existing.base == options.BackgroundColor and existing.foreground == options.TextColor
+            and existing.accent == options.Accent and existing.iconName == iconName
             and existing.dismissible == dismissible and existing.persistent == (duration == 0) then
             existing.bump(duration)
             return existing.dismiss
@@ -1549,42 +2564,74 @@ function Window:Notify(options: NotificationOptions)
     self.noticeSerial += 1
     local anchor = self.notifications.AnchorPoint
     local order = self.noticeSerial
-    local slot = frame(self.notifications, base, {
-        Size = UDim2.new(1, 0, 0, 50), BackgroundTransparency = 1, ClipsDescendants = true,
+    local theme = self.style.theme
+    local textColors = self.style.textColors
+    local slot = frame(self.notifications, theme.card, {
+        Size = UDim2.new(1, 0, 0, 64), BackgroundTransparency = 1, ClipsDescendants = true,
         LayoutOrder = anchor.Y == 1 and order or -order,
     })
-    local notice = {timer = nil, slot = slot, order = order, count = 1,
-        kind = kind, message = message, base = base, foreground = foreground,
+    local notice = {slot = slot, order = order, count = 1, kind = kind, title = title, message = options.Text,
+        base = options.BackgroundColor, foreground = options.TextColor, accent = options.Accent,
         iconName = iconName, dismissible = dismissible, persistent = duration == 0}
-    local card = frame(slot, base, {
-        Size = UDim2.new(1, -20, 1, -8), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0.5, 0, 0.5, 0), Active = true, ClipsDescendants = true,
+    local card = frame(slot, theme.card, {
+        Size = UDim2.new(1, -4, 0, 60), AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.new(0.5, 0, 0, 2), Active = true,
     })
     card:SetAttribute("CustomColor", true)
-    create("UICorner", card, {CornerRadius = UDim.new(0, 8)})
-    -- Rounded left edge as in the reference; contained within the card, no overhanging stroke.
-    local stripe = frame(card, colors.edge, {Position = UDim2.fromOffset(2, 5), Size = UDim2.new(0, 4, 1, -10)})
-    stripe:SetAttribute("CustomColor", true)
-    create("UICorner", stripe, {CornerRadius = UDim.new(0, 3)})
-    local inset = 38
-    icon(card, iconName, colors.icon, 18, UDim2.new(0, 12, 0.5, -9))
-    local tail = dismissible and 84 or 58
-    local caption = text(card, "TextLabel", message, 14, {
-        Position = UDim2.fromOffset(inset, 6), Size = UDim2.new(1, -inset - tail, 1, -12),
-        Font = Enum.Font.GothamBold, TextColor3 = options.TextColor or colors.text,
-        TextWrapped = true, TextTruncate = Enum.TextTruncate.None,
-        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center,
+    create("UICorner", card, {CornerRadius = UDim.new(0, 12)})
+    local stroke = create("UIStroke", card, {ApplyStrokeMode = Enum.ApplyStrokeMode.Border})
+    stroke:SetAttribute("CustomColor", true)
+    local badgeIcon = frame(card, theme.control, {Size = UDim2.fromOffset(30, 30), Position = UDim2.fromOffset(11, 12)})
+    badgeIcon:SetAttribute("CustomColor", true)
+    create("UICorner", badgeIcon, {CornerRadius = UDim.new(0, 9)})
+    local glyph = icon(badgeIcon, iconName, theme.accent, 17, UDim2.fromOffset(6, 6))
+    local textInset = 51
+    local bodyTail = dismissible and 35 or 13
+    local heading = text(card, "TextLabel", title, 14, {
+        Position = UDim2.fromOffset(textInset, 9), Size = UDim2.new(1, -textInset - bodyTail, 0, 20),
+        Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left,
     })
-    local badge = text(card, "TextLabel", "x1", 13, {
-        AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, dismissible and -34 or -10, 0.5, 0),
-        Size = UDim2.fromOffset(42, 24), BackgroundColor3 = base:Lerp(Color3.new(0, 0, 0), 0.24),
-        BackgroundTransparency = 0, TextColor3 = foreground, Font = Enum.Font.GothamBold,
+    local message = text(card, "TextLabel", options.Text, 13, {
+        Position = UDim2.fromOffset(textInset, 30), Size = UDim2.new(1, -textInset - bodyTail, 0, 20),
+        TextWrapped = true, TextTruncate = Enum.TextTruncate.None,
+        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+    })
+    local badge = text(card, "TextLabel", "", 11, {
+        AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -bodyTail, 0, 10),
+        Size = UDim2.fromOffset(38, 18), BackgroundTransparency = 0, Visible = false, Font = Enum.Font.GothamBold,
     })
     badge:SetAttribute("CustomColor", true)
-    create("UICorner", badge, {CornerRadius = UDim.new(0, 6)})
-    local badgeScale = create("UIScale", badge, {Scale = 1})
-    local scale = create("UIScale", card, {Scale = 1})
-    local dismissing = false
+    create("UICorner", badge, {CornerRadius = UDim.new(0, 5)})
+    local track = frame(card, theme.line, {
+        Position = UDim2.new(0, 12, 1, -6), Size = UDim2.new(1, -24, 0, 2), Visible = duration > 0,
+    })
+    track:SetAttribute("CustomColor", true)
+    local fill = frame(track, theme.accent, {Size = UDim2.fromScale(1, 1)})
+    fill:SetAttribute("CustomColor", true)
+    local hovered, dismissing = false, false
+    notice.restyle = function(animated: boolean)
+        if dismissing then return end
+        local accent = options.Accent or tones.color or theme.accent
+        local base = options.BackgroundColor or theme.card:Lerp(accent, 0.10)
+        local brightAccent = accent:Lerp(textColors.Primary, 0.17)
+        animate(card, animated and 0.20 or 0, {BackgroundColor3 = hovered and base:Lerp(accent, 0.10) or base})
+        stroke.Color = theme.line:Lerp(accent, 0.37)
+        badgeIcon.BackgroundColor3 = theme.control:Lerp(accent, 0.18)
+        tintIcon(glyph, brightAccent)
+        heading.TextColor3 = options.TextColor or textColors.Primary
+        message.TextColor3 = options.TextColor or textColors.Primary:Lerp(textColors.Muted, 0.55)
+        badge.TextColor3 = brightAccent
+        badge.BackgroundColor3 = badgeIcon.BackgroundColor3
+        track.BackgroundColor3 = theme.line
+        fill.BackgroundColor3 = accent
+    end
+    notice.restyle(false)
+    if dismissible then
+        local close = button(card, "", UDim2.fromOffset(24, 24), function() notice.dismiss() end, true)
+        close.Position = UDim2.new(1, -30, 0, 7)
+        styleButton(close, true)
+        icon(close, "close", textColors.Muted, 13, UDim2.fromOffset(5, 5))
+    end
     local lastWidth = -1
     local function fit()
         if dismissing then return end
@@ -1592,61 +2639,64 @@ function Window:Notify(options: NotificationOptions)
         if width <= 0 then width = bounded(settings.Width, 330, 210, 600) end
         if width == lastWidth then return end
         lastWidth = width
-        local available = math.max(35, width - 20 - inset - tail)
-        local measured = TextService:GetTextSize(message, caption.TextSize, caption.Font, Vector2.new(available, 10000))
-        local h = math.max(38, math.ceil(measured.Y) + 16)
-        slot.Size = UDim2.new(1, 0, 0, h + 12)
+        local available = math.max(35, width - 4 - textInset - bodyTail)
+        local measured = TextService:GetTextSize(options.Text, message.TextSize, message.Font, Vector2.new(available, 10000))
+        local h = math.max(59, math.ceil(measured.Y) + 42)
+        message.Size = UDim2.new(1, -textInset - bodyTail, 0, h - 41)
+        card.Size = UDim2.new(1, -4, 0, h)
+        slot.Size = UDim2.new(1, 0, 0, h + 4)
     end
     slot:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+    message:GetPropertyChangedSignal("Font"):Connect(function()
+        lastWidth = -1
+        fit()
+    end)
     fit()
+    local function stopTimer()
+        if notice.timer then task.cancel(notice.timer); notice.timer = nil end
+        if notice.progress then notice.progress:Cancel(); notice.progress:Destroy(); notice.progress = nil end
+    end
+    local function slide(distance: number): UDim2
+        local x = self.notifications.AnchorPoint.X
+        if x == 0.5 then return UDim2.new(0.5, 0, 0, 2 + (self.notifications.AnchorPoint.Y == 1 and distance or -distance)) end
+        return UDim2.new(0.5, x < 0.5 and -distance or distance, 0, 2)
+    end
     notice.dismiss = function(immediate: boolean?)
         local index = table.find(self.notices, notice)
         if not index then return end
         dismissing = true
         table.remove(self.notices, index)
-        if notice.timer then task.cancel(notice.timer); notice.timer = nil end
-        if immediate or not self.style.animations then slot:Destroy() else
-            animate(card, 0.16, {Position = UDim2.new(0.5, self.notifications.AnchorPoint.X < 0.5 and -340 or 340, 0.5, 0)})
-            animate(slot, 0.18, {Size = UDim2.new(1, 0, 0, 0)}, Enum.EasingStyle.Quad, function()
+        stopTimer()
+        if immediate or not self.style.animations then
+            slot:Destroy()
+        else
+            animate(card, 0.19, {Position = slide(math.max(slot.AbsoluteSize.X, card.AbsoluteSize.Y))})
+            animate(slot, 0.23, {Size = UDim2.new(1, 0, 0, 0)}, Enum.EasingStyle.Cubic, function()
                 if slot.Parent then slot:Destroy() end
             end)
         end
     end
-    if dismissible then
-        local close = create("TextButton", card, {Text = "", BackgroundTransparency = 1, AutoButtonColor = false,
-            Size = UDim2.fromOffset(26, 26), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -4, 0.5, 0)})
-        icon(close, "close", colors.text, 13, UDim2.fromOffset(6, 6))
-        close.Activated:Connect(function() notice.dismiss() end)
-    end
-    card.MouseEnter:Connect(function()
-        if dismissing then return end
-        animate(card, 0.30, {BackgroundColor3 = hoverColor})
-        animate(scale, 0.30, {Scale = 1.05}, Enum.EasingStyle.Quad)
-    end)
-    card.MouseLeave:Connect(function()
-        if dismissing then return end
-        animate(card, 0.30, {BackgroundColor3 = base})
-        animate(scale, 0.30, {Scale = 1}, Enum.EasingStyle.Quad)
-    end)
+    card.MouseEnter:Connect(function() hovered = true; notice.restyle(true) end)
+    card.MouseLeave:Connect(function() hovered = false; notice.restyle(true) end)
     table.insert(self.notices, notice)
-    card.Position = UDim2.new(0.5, anchor.X < 0.5 and -24 or 24, 0.5, 0)
-    animate(card, 0.22, {Position = UDim2.fromScale(0.5, 0.5)})
-    local function armTimer(seconds)
-        if notice.timer then task.cancel(notice.timer); notice.timer = nil end
-        if seconds > 0 then
-            notice.timer = task.delay(seconds, function() notice.timer = nil; notice.dismiss() end)
+    if self.style.animations then card.Position = slide(24) end
+    animate(card, 0.29, {Position = UDim2.new(0.5, 0, 0, 2)})
+    local function armTimer(seconds: number)
+        stopTimer()
+        track.Visible = seconds > 0 and self.style.animations
+        if seconds <= 0 then return end
+        if track.Visible then
+            fill.Size = UDim2.fromScale(1, 1)
+            notice.progress = TweenService:Create(fill, TweenInfo.new(seconds, Enum.EasingStyle.Linear), {Size = UDim2.fromScale(0, 1)})
+            notice.progress:Play()
         end
+        notice.timer = task.delay(seconds, function() notice.timer = nil; notice.dismiss() end)
     end
-    notice.bump = function(seconds)
-        if dismissing then return end
+    notice.bump = function(seconds: number)
         notice.count += 1
         badge.Text = "x" .. (notice.count > 999 and "999+" or tostring(notice.count))
-        if self.style.animations then
-            animate(badgeScale, 0, {Scale = 1.12})
-            animate(badgeScale, 0.26, {Scale = 1}, Enum.EasingStyle.Back)
-        else
-            animate(badgeScale, 0, {Scale = 1})
-        end
+        badge.Visible = true
+        heading.Size = UDim2.new(1, -textInset - bodyTail - 41, 0, 20)
         armTimer(seconds)
     end
     armTimer(duration)
@@ -1654,6 +2704,7 @@ function Window:Notify(options: NotificationOptions)
 end
 
 function Window:CloseModal(immediate: boolean?)
+    self:HideTooltip()
     self:CloseDropdown()
     local wasList = self.entries ~= nil and self.panel.Visible
     self.modalToken = (self.modalToken or 0) + 1
@@ -1729,7 +2780,7 @@ function Window:RenderResults()
         end
     end
     table.sort(matches, function(a, b) if a.score == b.score then return a.index < b.index end return a.score > b.score end)
-    local count = math.min(#matches, 80)
+    local count = self.showAllListResults and #matches or math.min(#matches, 80)
     local theme = self.style.theme
     for index = 1, count do
         local entry = matches[index].entry
@@ -1788,10 +2839,11 @@ function Window:RenderResults()
     self:MoveSearchSelection(0, 1, true, true)
 end
 
-function Window:OpenList(title: string, entries: {ListEntry})
+function Window:OpenList(title: string, entries: {ListEntry}, showAll: boolean?)
     self:CloseModal(true)
     self.panel.Visible = true
     self.isGlobalSearch = title == "Search controls"
+    self.showAllListResults = showAll == true
     self.entries = table.create(#entries)
     for index, entry in ipairs(entries) do
         self.entries[index] = { title = entry.title, subtitle = entry.subtitle, glyph = entry.glyph,
@@ -1828,6 +2880,7 @@ function Window:Search()
                     record.section:SetCollapsed(false)
                     local function reveal()
                         if self.destroyed or self.active ~= record.tab or not record.row.Parent then return end
+                        self:StopTabScroll(record.tab, false)
                         local page = record.tab.page
                         local topOffset = (record.row.AbsolutePosition.Y - page.AbsolutePosition.Y) / self.uiScale + page.CanvasPosition.Y - 12
                         animate(page, 0.26, {CanvasPosition = Vector2.new(0, math.clamp(topOffset, 0, math.max(0, page.AbsoluteCanvasSize.Y - page.AbsoluteWindowSize.Y)))})
@@ -1847,23 +2900,98 @@ function Window:Search()
     self:OpenList("Search controls", entries)
 end
 
-function Window:Select(tab)
+function Window:StopTabScroll(tab, keepTarget: boolean)
+    tab.scrollTicket = (tab.scrollTicket or 0) + 1
+    if tab.restoringScroll then
+        tab.restoringScroll = false
+        animate(tab.page, 0, {CanvasPosition = tab.page.CanvasPosition})
+    end
+    if not keepTarget then tab.pendingScroll = nil end
+end
+
+function Window:ScheduleTabScroll(tab)
+    if tab.pendingScroll == nil or tab.restoringScroll or self.active ~= tab or not self.isOpen then return end
+    tab.scrollTicket = (tab.scrollTicket or 0) + 1
+    local ticket = tab.scrollTicket
+    task.delay(0.12, function()
+        if self.destroyed or not self.isOpen or self.active ~= tab or tab.scrollTicket ~= ticket then return end
+        local page = tab.page
+        local requested = tab.pendingScroll
+        if requested == nil or page.AbsoluteWindowSize.Y <= 0 then return end
+        local maximum = math.max(0, page.AbsoluteCanvasSize.Y - page.AbsoluteWindowSize.Y)
+        if requested > 0 and maximum == 0 then return end
+        local goal = math.min(requested, maximum)
+        local distance = math.abs(goal - page.CanvasPosition.Y)
+        local duration = distance > 1 and math.clamp(0.24 + distance / 2400, 0.24, 0.58) or 0
+        tab.restoringScroll = true
+        animate(page, duration, {CanvasPosition = Vector2.new(0, goal)}, Enum.EasingStyle.Cubic, function()
+            if self.destroyed or tab.scrollTicket ~= ticket then return end
+            tab.restoringScroll = false
+            tab.pendingScroll = nil
+            self.tabOffsets[tab.name] = math.max(0, page.CanvasPosition.Y)
+        end, Enum.EasingDirection.InOut)
+    end)
+end
+
+function Window:RestoreNavigation(activeName, offsets)
+    table.clear(self.tabOffsets)
+    if type(offsets) == "table" then
+        for name, position in pairs(offsets) do
+            if type(name) == "string" and configNumber(position) and position >= 0 then
+                self.tabOffsets[name] = position
+            end
+        end
+    end
+    self.pendingTabName = type(activeName) == "string" and activeName ~= "" and activeName or nil
+    self.restoredTabSelected = false
+    local target
+    for _, tab in ipairs(self.tabs) do
+        self:StopTabScroll(tab, false)
+        tab.pendingScroll = self.tabOffsets[tab.name] or 0
+        if tab.name == self.pendingTabName then target = tab end
+    end
+    if target then
+        self.pendingTabName = nil
+        self.restoredTabSelected = true
+        self:Select(target, true)
+    elseif self.active then
+        self:ScheduleTabScroll(self.active)
+    end
+end
+
+function Window:PaintTabSurface(tab, duration: number)
+    local palette = self.style.theme
+    local selected = self.active == tab
+    local hovering = tab.hovering == true
+    local textured = self.patternName ~= "Solid" and self.backgroundIntensity > 0
+    local transparency = textured and ((selected or hovering) and 0.15 or 0.88) or 0
+    animate(tab.button, duration, {BackgroundColor3 = selected and palette.accentSurface or hovering and palette.control or palette.rail,
+        BackgroundTransparency = transparency})
+    if tab.stroke then
+        animate(tab.stroke, duration, {Color = selected and palette.accent or palette.line,
+            Transparency = selected and 0.65 or hovering and 0.40 or 1})
+    end
+end
+
+function Window:Select(tab, preserveRestore: boolean?)
     self:CloseDropdown()
     self:ReleasePointer()
-    local palette = self.style.theme
     local changed = self.active ~= tab
+    local pending = self.pendingTabName
+    if changed and self.active then self:StopTabScroll(self.active, true) end
+    if not preserveRestore then self.pendingTabName = nil end
+    if changed and tab.pendingScroll == nil then tab.pendingScroll = self.tabOffsets[tab.name] end
     self.active = tab
     self.title.Text = tab.name
     for _, candidate in ipairs(self.tabs) do
         local selected = candidate == tab
         candidate.page.Visible = selected
-        animate(candidate.button, 0.19, {BackgroundColor3 = selected and palette.accentSurface or palette.rail})
+        self:PaintTabSurface(candidate, 0.19)
         local tint = selected and self.style.textColors.NavigationActive or self.style.textColors.Navigation
         candidate.button.TextColor3 = tint
         if candidate.caption then candidate.caption.TextColor3 = tint end
         tintIcon(candidate.iconParts, tint)
         candidate.marker.Visible = selected
-        if candidate.stroke then animate(candidate.stroke, 0.18, {Color = selected and palette.accent or palette.line, Transparency = selected and 0.65 or 1}) end
         if selected and changed then
             candidate.marker.Size = UDim2.fromOffset(3, 6)
             candidate.marker.Position = UDim2.new(0, 3, 0.5, -3)
@@ -1871,9 +2999,11 @@ function Window:Select(tab)
         end
     end
     if changed then
-        animate(tab.page, 0, {Position = UDim2.fromOffset(self.style.animations and 10 or 0, 0)})
-        animate(tab.page, 0.30, {Position = UDim2.fromOffset(0, 0)}, Enum.EasingStyle.Quart)
+        animate(tab.grid, 0, {Position = UDim2.fromOffset(pageContentInset + (self.style.animations and 4 or 0), 0)})
+        animate(tab.grid, 0.30, {Position = UDim2.fromOffset(pageContentInset, 0)}, Enum.EasingStyle.Quart)
     end
+    self:ScheduleTabScroll(tab)
+    if not preserveRestore and (changed or pending) then self:QueueSave() end
 end
 
 function Window:AddTab(name: string, iconName: string?, options: TabOptions?)
@@ -1893,17 +3023,13 @@ function Window:AddTab(name: string, iconName: string?, options: TabOptions?)
     local navStroke = outline(tab.button)
     navStroke.Transparency = 1
     tab.stroke = navStroke
-    tab.button.MouseEnter:Connect(function()
-        if self.active ~= tab then animate(tab.button, 0.16, {BackgroundColor3 = palette.control}); animate(navStroke, 0.16, {Transparency = 0.4}) end
-    end)
-    tab.button.MouseLeave:Connect(function()
-        if self.active ~= tab then animate(tab.button, 0.16, {BackgroundColor3 = palette.rail}); animate(navStroke, 0.16, {Transparency = 1}) end
-    end)
+    tab.button.MouseEnter:Connect(function() tab.hovering = true; self:PaintTabSurface(tab, 0.16) end)
+    tab.button.MouseLeave:Connect(function() tab.hovering = false; self:PaintTabSurface(tab, 0.16) end)
     if namedIcon and iconName then
         tab.iconParts = icon(tab.button, iconName, self.style.textColors.Navigation, 16, UDim2.new(0, 12, 0.5, -8))
         tab.caption = text(tab.button, "TextLabel", name, 13, {
             Position = UDim2.fromOffset(35, 0), Size = UDim2.new(1, -41, 1, 0),
-            TextXAlignment = Enum.TextXAlignment.Left, Active = false,
+            TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center, Active = false,
         })
     else
         create("UIPadding", tab.button, { PaddingLeft = UDim.new(0, 13), PaddingRight = UDim.new(0, 6) })
@@ -1912,44 +3038,79 @@ function Window:AddTab(name: string, iconName: string?, options: TabOptions?)
     tab.marker = frame(tab.button, palette.accent, { Size = UDim2.fromOffset(3, 20), Position = UDim2.new(0, 3, 0.5, -10) })
     round(tab.marker, 2)
     bindAccent(self.style, tab.marker, function(object, color) object.BackgroundColor3 = color end)
-    tab.page = create("ScrollingFrame", self.pages, {
-        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0,
+    tab.page = scrollingFrame(self.pages, {
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ClipsDescendants = true,
         ScrollingDirection = Enum.ScrollingDirection.Y, AutomaticCanvasSize = Enum.AutomaticSize.Y,
-        CanvasSize = UDim2.fromOffset(0, 0), ScrollBarThickness = 3, ScrollBarImageColor3 = palette.line, ScrollBarImageTransparency = 0.15, Visible = false,
+        CanvasSize = UDim2.fromOffset(0, 0), ScrollBarThickness = 3, ScrollBarImageTransparency = 0.15, Visible = false,
     })
     local grid = frame(tab.page, palette.background, {
-        Position = UDim2.fromOffset(18, 0), Size = UDim2.new(1, -36, 0, 0),
+        Position = UDim2.fromOffset(pageContentInset, 0), Size = UDim2.new(1, -2 * pageContentInset, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
     })
-    create("UIPadding", tab.page, { PaddingBottom = UDim.new(0, 40) })
+    create("UIPadding", tab.page, { PaddingBottom = UDim.new(0, 14) })
     tab.grid = grid
-    stack(grid, 16)
+    stack(grid, 12)
     tab.columns = frame(grid, palette.background, {
         Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
     })
-    stack(tab.columns, 16).FillDirection = Enum.FillDirection.Horizontal
+    stack(tab.columns, 12).FillDirection = Enum.FillDirection.Horizontal
     tab.columnFrames = {}
     for index = 1, 2 do
         local column = frame(tab.columns, palette.background, {
-            Size = UDim2.new(0.5, -8, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+            Size = UDim2.new(0.5, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1, LayoutOrder = index,
         })
-        stack(column, 16)
+        stack(column, 12)
         tab.columnFrames[index] = column
     end
+    tab.pendingScroll = self.tabOffsets[name]
+    local page = tab.page
+    page:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(function() self:ScheduleTabScroll(tab) end)
+    page:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(function() self:ScheduleTabScroll(tab) end)
+    local function recordScroll()
+        if self.active ~= tab or tab.pendingScroll ~= nil or not self.isOpen then return end
+        local position = page.CanvasPosition.Y
+        if position < 0 or position == (self.tabOffsets[name] or 0) then return end
+        self.tabOffsets[name] = position
+        self:QueueSave()
+    end
+    local function interruptScroll()
+        if self.active == tab and self.isOpen and tab.pendingScroll ~= nil then
+            self:StopTabScroll(tab, false)
+            recordScroll()
+        end
+    end
+    page:GetPropertyChangedSignal("CanvasPosition"):Connect(recordScroll)
+    page.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseWheel then interruptScroll() end
+    end)
+    page.InputBegan:Connect(function(input)
+        local kind = input.UserInputType
+        if kind == Enum.UserInputType.Touch or kind == Enum.UserInputType.MouseButton1 then interruptScroll() end
+    end)
     table.insert(self.tabs, tab)
-    self:Select((not self.active or (self.active.docked and not tab.docked)) and tab or self.active)
+    if name == self.pendingTabName then
+        self.pendingTabName = nil
+        self.restoredTabSelected = true
+        self:Select(tab, true)
+    else
+        local preferNew = not self.active or (not self.restoredTabSelected and self.active.docked and not tab.docked)
+        self:Select(preferNew and tab or self.active, true)
+    end
     self:Resize(true)
     return tab
 end
 
-local cardInset = 12
-local controlRowHeight = 48
-local sliderHeaderHeight = 32
-local sliderRowHeight = 66
+local cardInset = 10
+local cardPadding = 8
+local cardGap = 3
+local controlInset = 4
+local controlRowHeight = 40
+local sliderHeaderHeight = 26
+local sliderRowHeight = 54
 local function centerControl(control: GuiObject, headerHeight: number?)
     control.AnchorPoint = Vector2.new(1, 0.5)
-    control.Position = UDim2.new(1, -1, 0, (headerHeight or controlRowHeight) / 2)
+    control.Position = UDim2.new(1, -controlInset, 0, (headerHeight or controlRowHeight) / 2)
 end
 
 function Tab:AddSection(title: string, options: SectionOptions?)
@@ -1962,10 +3123,10 @@ function Tab:AddSection(title: string, options: SectionOptions?)
         Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
         LayoutOrder = order, BackgroundTransparency = 1,
     })
-    stack(section.container, 6)
+    stack(section.container, 4)
     local collapsible = settings.Collapsible ~= false
     local heading = text(section.container, collapsible and "TextButton" or "TextLabel", "", 14, {
-        Size = UDim2.new(1, 0, 0, 26), LayoutOrder = 1,
+        Size = UDim2.new(1, 0, 0, 24), LayoutOrder = 1,
     })
     text(heading, "TextLabel", title, 14, {
         Position = UDim2.fromOffset(2, 0), Size = UDim2.new(1, collapsible and -26 or -4, 1, 0),
@@ -1973,21 +3134,22 @@ function Tab:AddSection(title: string, options: SectionOptions?)
     })
     if collapsible then
         heading.AutoButtonColor = false
-        local _, indicator = icon(heading, "chevron", self.owner.style.textColors.Muted, 16, UDim2.new(1, -19, 0, 5))
+        local _, indicator = icon(heading, "chevron", self.owner.style.textColors.Muted, 16, UDim2.new(1, -11, 0.5, 0))
+        if indicator then indicator.AnchorPoint = Vector2.new(0.5, 0.5) end
         section.indicator = indicator
         heading.Activated:Connect(function() section:SetCollapsed(not section.collapsed) end)
     end
     section.card = frame(section.container, palette.card, {
         Size = UDim2.new(1, 0, 0, 18), LayoutOrder = 2,
     })
-    round(section.card, 12)
+    round(section.card, 10)
     surface(section.card)
     registerGlass(section.card, 0.74)
     section.content = frame(section.card, palette.card, {
-        Position = UDim2.fromOffset(cardInset, 12), Size = UDim2.new(1, -2 * cardInset, 0, 0),
+        Position = UDim2.fromOffset(cardInset, cardPadding), Size = UDim2.new(1, -2 * cardInset, 0, 0),
         BackgroundTransparency = 1,
     })
-    local contentLayout = stack(section.content, 4)
+    local contentLayout = stack(section.content, cardGap)
     local function fitCard()
         local h, count = 0, 0
         for _, child in ipairs(section.content:GetChildren()) do
@@ -1996,10 +3158,10 @@ function Tab:AddSection(title: string, options: SectionOptions?)
                 count += 1
             end
         end
-        h += math.max(0, count - 1) * 4
-        if section.expandedHeight == h + 24 then return end
+        h += math.max(0, count - 1) * cardGap
+        if section.expandedHeight == h + 2 * cardPadding then return end
         section.content.Size = UDim2.new(1, -2 * cardInset, 0, h)
-        section.expandedHeight = h + 24
+        section.expandedHeight = h + 2 * cardPadding
         if not section.collapsed then
             if section.expanding then
                 -- Content may change mid-transition; retarget from its current height.
@@ -2056,7 +3218,9 @@ local function addControlDescription(owner, row: GuiObject, label: TextLabel, wi
     local help = button(row, "", UDim2.fromOffset(26, 28), function() setVisible(not shown) end)
     help.Name = title .. " Description"
     styleButton(help, true)
-    local parts = icon(help, "info", owner.style.textColors.Muted, 15, UDim2.fromOffset(6, 6))
+    bindTooltip(owner, help, copy)
+    local parts, glyph = icon(help, "info", owner.style.textColors.Muted, 15, UDim2.fromScale(0.5, 0.5))
+    if glyph then glyph.AnchorPoint = Vector2.new(0.5, 0.5) end
     for _, part in ipairs(parts or {}) do
         bindAccent(owner.style, part, function(object, color)
             if shown then tintIconPart(object, color) end
@@ -2085,6 +3249,7 @@ local function addControlDescription(owner, row: GuiObject, label: TextLabel, wi
         place()
     end
     row:GetPropertyChangedSignal("AbsoluteSize"):Connect(resizeDescription)
+    description:GetPropertyChangedSignal("Font"):Connect(resizeDescription)
     setVisible = update
     label:GetPropertyChangedSignal("TextBounds"):Connect(place)
     label:GetPropertyChangedSignal("AbsoluteSize"):Connect(place)
@@ -2109,8 +3274,8 @@ function Section:Row(title: string, width: number, options: ControlOptions?, sli
     end
     local label = text(row, "TextLabel", title, 15, {
         Size = UDim2.new(1, -width - 10, 0, slider and sliderHeaderHeight or controlRowHeight),
-        TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true,
-        TextTruncate = Enum.TextTruncate.None,
+        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center,
+        TextWrapped = true, TextTruncate = Enum.TextTruncate.None,
     })
     if width == 0 then
         label.Size = UDim2.new(1, 0, 0, 0)
@@ -2131,21 +3296,32 @@ end
 function Section:Label(value: string, options: LabelOptions?)
     local settings = options or {}
     local row, label = self:Row(value, 0)
-    self.tab.owner.records[#self.tab.owner.records].searchable = false
-    label.TextColor3 = settings.Color or self.tab.owner.style.textColors.Muted
+    local owner = self.tab.owner
+    owner.records[#owner.records].searchable = false
+    local style = owner.style
+    label.TextColor3 = settings.Color or (settings.Accent and style.theme.accent or style.textColors.Muted)
+    if settings.Accent and not settings.Color then
+        bindAccent(style, label, function(object, color) object.TextColor3 = color end)
+    end
     label.RichText = settings.RichText == true
     label.AutomaticSize = Enum.AutomaticSize.None
     row.AutomaticSize = Enum.AutomaticSize.None
     label.TextYAlignment = Enum.TextYAlignment.Top
-    label.Position = UDim2.fromOffset(0, 8)
     local function fitLabel()
         local copy = label.RichText and label.Text:gsub("<[^>]+>", "") or label.Text
-        local bounds = TextService:GetTextSize(copy, label.TextSize, label.Font, Vector2.new(row.AbsoluteSize.X > 0 and row.AbsoluteSize.X / math.max(0.01, self.tab.owner.openScale.Scale) or 300, 10000))
-        local h = math.max(label.TextSize + 4, bounds.Y + 4)
-        label.Size = UDim2.new(1, 0, 0, h)
-        row.Size = UDim2.new(1, 0, 0, h + 18)
+        local width = row.AbsoluteSize.X > 0 and row.AbsoluteSize.X / math.max(0.01, owner.openScale.Scale) or 300
+        local bounds = TextService:GetTextSize(copy, label.TextSize, label.Font, Vector2.new(width, 10000))
+        local padding = style.compactText and 1 or 8
+        local clearance = style.compactText and 1 or 4
+        local height = math.ceil(math.max(label.TextSize, bounds.Y)) + clearance
+        label.Position = UDim2.fromOffset(0, padding)
+        label.Size = UDim2.new(1, 0, 0, height)
+        row.Size = UDim2.new(1, 0, 0, height + 2 * padding)
     end
+    owner.textRows[label] = fitLabel
+    label.Destroying:Once(function() owner.textRows[label] = nil end)
     label:GetPropertyChangedSignal("Text"):Connect(fitLabel)
+    label:GetPropertyChangedSignal("Font"):Connect(fitLabel)
     row:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitLabel)
     fitLabel()
     return label
@@ -2154,8 +3330,9 @@ end
 function Section:Toggle(title: string, initial: boolean, onChanged: (boolean) -> (), options: ControlOptions?)
     local palette = self.tab.owner.style.theme
     local row = self:Row(title, 56, options)
+    local owner = self.tab.owner
     local value = initial
-    local update
+    local update, set
     local control = create("TextButton", row, {
         Name = "ToggleRow", Text = "", Size = UDim2.fromScale(1, 1),
         BackgroundTransparency = 1, BackgroundColor3 = palette.control, BorderSizePixel = 0,
@@ -2163,9 +3340,7 @@ function Section:Toggle(title: string, initial: boolean, onChanged: (boolean) ->
     })
     round(control, 7)
     control.Activated:Connect(function()
-        value = not value
-        update(true)
-        onChanged(value)
+        set(not value)
     end)
     -- Keep title readable above the transparent click surface; the help button has its own hit target.
     for _, child in ipairs(row:GetChildren()) do
@@ -2173,46 +3348,47 @@ function Section:Toggle(title: string, initial: boolean, onChanged: (boolean) ->
         if child:IsA("TextButton") and child ~= control then child.ZIndex = 3 end
     end
     local track = frame(control, palette.control, {
-        Size = UDim2.fromOffset(38, 22), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0, controlRowHeight / 2),
+        Size = UDim2.fromOffset(36, 20), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -controlInset, 0, controlRowHeight / 2),
         Active = false,
     })
     round(track, 12)
     polish(track, 1, 0.68)
     local trackStroke = outline(track)
-    control.MouseEnter:Connect(function()
-        animate(control, 0.16, {BackgroundTransparency = 0.76})
-        animate(trackStroke, 0.16, {Color = palette.accent, Transparency = 0.12})
-    end)
-    control.MouseLeave:Connect(function()
-        animate(control, 0.18, {BackgroundTransparency = 1})
-        animate(trackStroke, 0.18, {Color = value and palette.accent or palette.line, Transparency = 0.22})
-    end)
-    bindAccent(self.tab.owner.style, track, function(object, color)
-        if value then object.BackgroundColor3 = color; trackStroke.Color = color end
-    end)
-    local thumb = frame(track, palette.text, { Size = UDim2.fromOffset(16, 16) })
+    local hovering = false
+    local thumb = frame(track, palette.text, { Size = UDim2.fromOffset(14, 14) })
     round(thumb, 9)
     polish(thumb, 1, 0.76)
     update = function(animated: boolean)
-        local trackColor = value and palette.accent or palette.control
-        local thumbColor = palette.text
-        local thumbPosition = UDim2.fromOffset(value and 19 or 3, 3)
-        animate(trackStroke, animated and 0.18 or 0, {Color = value and palette.accent or palette.line})
-        if animated then
-            animate(track, 0.22, { BackgroundColor3 = trackColor })
-            animate(thumb, 0.22, { BackgroundColor3 = thumbColor, Position = thumbPosition })
-        else
-            track.BackgroundColor3 = trackColor
-            thumb.BackgroundColor3 = thumbColor
-            thumb.Position = thumbPosition
+        local duration = animated and 0.18 or 0
+        animate(trackStroke, duration, {
+            Color = (hovering or value) and palette.accent or palette.line,
+            Transparency = hovering and 0.12 or 0.22,
+        })
+        animate(control, duration, {BackgroundTransparency = hovering and 0.76 or 1})
+        animate(track, duration, {BackgroundColor3 = value and palette.accent or palette.control})
+        animate(thumb, duration, {Position = UDim2.fromOffset(value and 19 or 3, 3)})
+    end
+    control.MouseEnter:Connect(function() hovering = true; update(true) end)
+    control.MouseLeave:Connect(function() hovering = false; update(true) end)
+    bindAccent(owner.style, track, function() update(false) end)
+    set = function(nextValue: boolean, silent: boolean?)
+        if type(nextValue) ~= "boolean" or nextValue == value then return end
+        value = nextValue
+        update(not silent)
+        if not silent then
+            if options and options.SaveKey then owner:QueueSave() end
+            onChanged(value)
         end
     end
     update(false)
+    local handle = {Get = function() return value end, Set = set}
+    trackConfig(owner, options, handle, "boolean")
+    return handle
 end
 
 function Section:Button(title: string, caption: string, action: Action, options: ControlOptions?)
     local row = self:Row(title, 116, options)
-    local element = button(row, caption, UDim2.fromOffset(112, 34), action)
+    local element = button(row, caption, UDim2.fromOffset(110, 28), action)
     centerControl(element)
     styleButton(element, false, options and options.Variant)
     return element
@@ -2220,16 +3396,24 @@ end
 
 function Section:Input(title: string, initial: string, onChanged: (string) -> (), options: ControlOptions?)
     local row = self:Row(title, 146, options)
-    local control = field(row, title, UDim2.fromOffset(142, 34))
+    local owner = self.tab.owner
+    local control = field(row, title, UDim2.fromOffset(140, 28))
     centerControl(control)
     control.Text = initial
     local value = initial
-    control.FocusLost:Connect(function()
-        if control.Text ~= value then
-            value = control.Text
+    local function set(nextValue: string, silent: boolean?)
+        if type(nextValue) ~= "string" or nextValue == value then return end
+        value = nextValue
+        control.Text = nextValue
+        if not silent then
+            if options and options.SaveKey then owner:QueueSave() end
             onChanged(value)
         end
-    end)
+    end
+    control.FocusLost:Connect(function() set(control.Text) end)
+    local handle = {Get = function() return value end, GetDraft = function() return control.Text end, Set = set}
+    trackConfig(owner, options, handle, "string")
+    return handle
 end
 
 -- Inline selectors: single and multiple selection share the same layout and API.
@@ -2244,12 +3428,24 @@ local function inlineSelector(section, title: string, values: {string}, initial,
     local theme = owner.style.theme
     local style = owner.style
     local choices, allowed, selected = {}, {}, {}
-    for _, value in ipairs(values) do
-        if type(value) == "string" and not allowed[value] then
-            allowed[value] = true
-            table.insert(choices, value)
+    local function setChoices(nextValues)
+        local nextChoices, nextAllowed = {}, {}
+        for _, value in ipairs(nextValues) do
+            if type(value) == "string" and value ~= "" and not nextAllowed[value] then
+                nextAllowed[value] = true
+                table.insert(nextChoices, value)
+            end
         end
+        local changed = #choices ~= #nextChoices
+        if not changed then
+            for index, value in ipairs(nextChoices) do
+                if value ~= choices[index] then changed = true; break end
+            end
+        end
+        choices, allowed = nextChoices, nextAllowed
+        return changed
     end
+    setChoices(values)
     local function assign(value)
         table.clear(selected)
         if multiple then
@@ -2260,7 +3456,7 @@ local function inlineSelector(section, title: string, values: {string}, initial,
             end
         elseif type(value) == "string" and allowed[value] then
             selected[value] = true
-        elseif choices[1] then
+        elseif choices[1] and not (options and options.AllowEmpty) then
             selected[choices[1]] = true
         end
     end
@@ -2279,7 +3475,12 @@ local function inlineSelector(section, title: string, values: {string}, initial,
     unusedLabel.AutomaticSize = Enum.AutomaticSize.None
     row.AutomaticSize = Enum.AutomaticSize.None
     row.ClipsDescendants = true
-    local headerHeight, pitch, maximumRows = 52, 36, 6
+    local headerHeight, optionHeight, optionGap, maximumRows = 44, 28, 2, 6
+    local pitch = optionHeight + optionGap
+    local gutter, listTop, listPadding = 8, 46, 2
+    local function listHeightFor(count: number): number
+        return math.max(1, count) * pitch - optionGap + 2 * listPadding
+    end
     row.Size = UDim2.new(1, 0, 0, headerHeight)
     local open = false
     local setOpen
@@ -2287,15 +3488,15 @@ local function inlineSelector(section, title: string, values: {string}, initial,
     header.Position = UDim2.fromOffset(2, 3)
     styleButton(header, false)
     local nameLabel = text(header, "TextLabel", title, 15, {
-        TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamMedium,
+        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center, Font = Enum.Font.GothamMedium,
         TextTruncate = Enum.TextTruncate.AtEnd, Active = false,
     })
     local summary = text(header, "TextLabel", "", 14, {
-        TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = style.textColors.Muted,
-        TextTruncate = Enum.TextTruncate.AtEnd, Active = false,
+        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center,
+        TextColor3 = style.textColors.Muted, TextTruncate = Enum.TextTruncate.AtEnd, Active = false,
     })
-    local _, arrow = icon(header, "chevron", style.textColors.Muted, 16, UDim2.new(1, -26, 0.5, -8))
-    if arrow then arrow.Rotation = 0 end
+    local _, arrow = icon(header, "chevron", style.textColors.Muted, 16, UDim2.new(1, -18, 0.5, 0))
+    if arrow then arrow.AnchorPoint = Vector2.new(0.5, 0.5) end
     local description
     local showDescription = false
     if options and options.Description and options.Description ~= "" then
@@ -2309,31 +3510,41 @@ local function inlineSelector(section, title: string, values: {string}, initial,
     round(panel, 10)
     surface(panel)
     registerGlass(panel, 0.30)
-    local searchBox = field(panel, "Search...", UDim2.new(1, -16, 0, 32))
-    searchBox.Position = UDim2.fromOffset(8, 8)
-    local listHeight = math.max(1, math.min(maximumRows, #choices)) * pitch + 4
-    local list = create("ScrollingFrame", panel, {
-        Position = UDim2.fromOffset(8, 46), Size = UDim2.new(1, -16, 0, listHeight),
+    local searchBox = field(panel, "Search...", UDim2.new(1, -2 * gutter, 0, 32))
+    searchBox.Position = UDim2.fromOffset(gutter, gutter)
+    local listHeight = listHeightFor(math.min(maximumRows, #choices))
+    local list = scrollingFrame(panel, {
+        Position = UDim2.fromOffset(gutter, listTop), Size = UDim2.new(1, -2 * gutter, 0, listHeight),
         BackgroundTransparency = 1, BorderSizePixel = 0, ClipsDescendants = true,
         ScrollingDirection = Enum.ScrollingDirection.Y, ScrollBarThickness = 3,
-        ScrollBarImageColor3 = theme.line, CanvasSize = UDim2.fromOffset(0, 0),
+        VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar,
+        CanvasSize = UDim2.fromOffset(0, 0),
     })
-    local layout = stack(list, 2)
-    create("UIPadding", list, {PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 2), PaddingLeft = UDim.new(0, 2), PaddingRight = UDim.new(0, 2)})
+    stack(list, optionGap).HorizontalAlignment = Enum.HorizontalAlignment.Center
+    create("UIPadding", list, {PaddingTop = UDim.new(0, listPadding), PaddingBottom = UDim.new(0, listPadding)})
     local noResults = text(list, "TextLabel", "No matches", 13, {
-        Size = UDim2.new(1, -5, 0, 32), TextColor3 = style.textColors.Muted, Visible = false, LayoutOrder = 0,
+        Size = UDim2.new(1, -2 * listPadding, 0, optionHeight), TextColor3 = style.textColors.Muted,
+        TextYAlignment = Enum.TextYAlignment.Center, Visible = false, LayoutOrder = 0,
     })
     local footer = frame(panel, theme.rail, {
-        Position = UDim2.fromOffset(8, 50 + listHeight), Size = UDim2.new(1, -16, 0, 34),
+        Position = UDim2.fromOffset(gutter, listTop + listHeight + 4), Size = UDim2.new(1, -2 * gutter, 0, 34),
         BackgroundTransparency = 1, Visible = multiple,
     })
-    local countLabel = text(footer, "TextLabel", "", 14, {
-        Position = UDim2.fromOffset(2, 0), Size = UDim2.new(1, -112, 1, 0),
+    local footerButtonWidth, footerButtonGap = 42, 5
+    local footerStride = footerButtonWidth + footerButtonGap
+    local countLabel = text(footer, "TextLabel", "", 13, {
+        Position = UDim2.fromOffset(2, 0), Size = UDim2.new(1, -3 * footerStride - 2, 1, 0),
         TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = style.textColors.Muted,
     })
-    local clearButton, doneButton
-    local panelHeight = 46 + listHeight + (multiple and 46 or 8)
-    panel.Size = UDim2.new(1, -4, 0, panelHeight)
+    local panelHeight
+    local function resizeList()
+        listHeight = listHeightFor(math.min(maximumRows, #choices))
+        list.Size = UDim2.new(1, -2 * gutter, 0, listHeight)
+        footer.Position = UDim2.fromOffset(gutter, listTop + listHeight + 4)
+        panelHeight = listTop + listHeight + gutter + (multiple and 38 or 0)
+        panel.Size = UDim2.new(1, -4, 0, panelHeight)
+    end
+    resizeList()
     local items = {}
     local function descriptionHeight()
         if not description or not showDescription then return 0 end
@@ -2372,10 +3583,10 @@ local function inlineSelector(section, title: string, values: {string}, initial,
             summary.Size = UDim2.new(1, -left - 38, 1, 0)
             summary.TextXAlignment = Enum.TextXAlignment.Right
         else
-            nameLabel.Position = UDim2.fromOffset(12, 3)
-            nameLabel.Size = UDim2.new(1, -48, 0, 20)
-            summary.Position = UDim2.fromOffset(12, 23)
-            summary.Size = UDim2.new(1, -48, 0, 19)
+            nameLabel.Position = UDim2.fromOffset(12, 0)
+            nameLabel.Size = UDim2.new(1, -48, 0.5, 0)
+            summary.Position = UDim2.new(0, 12, 0.5, 0)
+            summary.Size = UDim2.new(1, -48, 0.5, 0)
             summary.TextXAlignment = Enum.TextXAlignment.Left
         end
     end
@@ -2390,15 +3601,17 @@ local function inlineSelector(section, title: string, values: {string}, initial,
                 item.box.BackgroundColor3 = checked and theme.accentSurface or theme.rail
                 item.border.Color = checked and theme.accent or theme.line
                 item.border.Transparency = checked and 0.12 or 0.45
-                item.caption.TextColor3 = checked and style.textColors.Primary or style.textColors.Muted
+                item.caption.TextColor3 = checked and theme.accent:Lerp(style.textColors.Primary, 0.28) or style.textColors.Muted
             end
         end
-        local copy = #listNames > 0 and table.concat(listNames, ", ") or "None selected"
+        local copy = #listNames > 0 and table.concat(listNames, ", ") or (options and options.Placeholder) or "None selected"
         if multiple and #listNames > 2 then copy = listNames[1] .. ", " .. listNames[2] .. " +" .. tostring(#listNames - 2) end
         summary.Text = copy
+        summary.TextColor3 = #listNames > 0 and theme.accent:Lerp(style.textColors.Primary, 0.28) or style.textColors.Muted
         countLabel.Text = tostring(#listNames) .. " selected"
     end
     local function emit()
+        if options and options.SaveKey then owner:QueueSave() end
         if onChanged then onChanged(snapshot()) end
     end
     local function selectValue(value)
@@ -2415,27 +3628,36 @@ local function inlineSelector(section, title: string, values: {string}, initial,
             if changed then emit() end
         end
     end
-    for index, name in ipairs(choices) do
-        local value = name
-        local control = button(list, "", UDim2.new(1, -5, 0, pitch - 2), function() selectValue(value) end)
+    local function addOption(index, value)
+        local control = button(list, "", UDim2.new(1, -2 * listPadding, 0, optionHeight), function() selectValue(value) end)
         control.LayoutOrder = index
         styleButton(control, true)
         local box = frame(control, theme.rail, {
-            Position = UDim2.new(0, 9, 0.5, -8), Size = UDim2.fromOffset(16, 16),
+            AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0),
+            Size = UDim2.fromOffset(16, 16), Active = false,
         })
         round(box, 4)
         local border = outline(box)
         local mark = frame(box, theme.accent, {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, Active = false})
-        local tickA = frame(mark, theme.accent, {Position = UDim2.fromOffset(3, 8), Size = UDim2.fromOffset(6, 2), Rotation = 45})
-        local tickB = frame(mark, theme.accent, {Position = UDim2.fromOffset(6, 6), Size = UDim2.fromOffset(9, 2), Rotation = -45})
-        round(tickA, 1); round(tickB, 1)
-        bindAccent(style, tickA, function(object, color) object.BackgroundColor3 = color end)
-        bindAccent(style, tickB, function(object, color) object.BackgroundColor3 = color end)
-        local caption = text(control, "TextLabel", value, 15, {
-            Position = UDim2.fromOffset(35, 0), Size = UDim2.new(1, -45, 1, 0), TextXAlignment = Enum.TextXAlignment.Left, Active = false,
+        local parts, glyph = icon(mark, "check", theme.accent, 13, UDim2.fromScale(0.5, 0.5))
+        if glyph then glyph.AnchorPoint = Vector2.new(0.5, 0.5) end
+        for _, part in ipairs(parts or {}) do bindAccent(style, part, tintIconPart) end
+        local caption = text(control, "TextLabel", value, 14, {
+            AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 35, 0.5, -1),
+            Size = UDim2.new(1, -45, 0, 22), TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Center, Active = false,
         })
         items[value] = {button = control, box = box, border = border, mark = mark, caption = caption}
     end
+    local function updateOptions()
+        for value, item in pairs(items) do
+            if not allowed[value] then item.button:Destroy(); items[value] = nil end
+        end
+        for index, value in ipairs(choices) do
+            if items[value] then items[value].button.LayoutOrder = index else addOption(index, value) end
+        end
+    end
+    updateOptions()
     local function filter()
         local term = string.lower(searchBox.Text)
         local n = 0
@@ -2445,7 +3667,7 @@ local function inlineSelector(section, title: string, values: {string}, initial,
             if visible then n += 1 end
         end
         noResults.Visible = n == 0
-        list.CanvasSize = UDim2.fromOffset(0, math.max(1, n) * pitch + 4)
+        list.CanvasSize = UDim2.fromOffset(0, listHeightFor(n))
         list.CanvasPosition = Vector2.zero
     end
     searchBox:GetPropertyChangedSignal("Text"):Connect(filter)
@@ -2455,13 +3677,41 @@ local function inlineSelector(section, title: string, values: {string}, initial,
             if items[name].button.Visible then selectValue(name); break end
         end
     end)
-    clearButton = button(footer, "Clear", UDim2.fromOffset(50, 28), function()
-        if next(selected) == nil then return end
-        table.clear(selected); refresh(); emit()
-    end)
-    clearButton.Position = UDim2.new(1, -106, 0, 1)
-    doneButton = button(footer, "Done", UDim2.fromOffset(50, 28), function() setOpen(false) end)
-    doneButton.Position = UDim2.new(1, -50, 0, 1)
+    local function selectAll()
+        if not multiple then return end
+        local changed = false
+        for _, value in ipairs(choices) do
+            if not selected[value] then
+                selected[value] = true
+                changed = true
+            end
+        end
+        if changed then refresh(); emit() end
+    end
+    local function clearSelection()
+        if not multiple or next(selected) == nil then return end
+        table.clear(selected)
+        refresh()
+        emit()
+    end
+    local function toggleAll()
+        for _, value in ipairs(choices) do
+            if not selected[value] then selectAll(); return end
+        end
+        clearSelection()
+    end
+    if multiple then
+        local actions = {
+            {title = "All", action = toggleAll},
+            {title = "Clear", action = clearSelection},
+            {title = "Done", action = function() setOpen(false) end},
+        }
+        for index, entry in ipairs(actions) do
+            local control = button(footer, entry.title, UDim2.fromOffset(footerButtonWidth, 26), entry.action)
+            control.AnchorPoint = Vector2.new(1, 0.5)
+            control.Position = UDim2.new(1, -(#actions - index) * footerStride, 0.5, 0)
+        end
+    end
     local closeThis
     setOpen = function(value: boolean)
         if owner.destroyed or open == value then return end
@@ -2489,7 +3739,9 @@ local function inlineSelector(section, title: string, values: {string}, initial,
         placeHeader()
         fit(false)
     end)
+    nameLabel:GetPropertyChangedSignal("Font"):Connect(placeHeader)
     if description then
+        description:GetPropertyChangedSignal("Font"):Connect(function() fit(false) end)
         local record = owner.records[#owner.records]
         record.setDescription = function(visible)
             showDescription = visible == true
@@ -2500,17 +3752,29 @@ local function inlineSelector(section, title: string, values: {string}, initial,
     -- Keep the original button's own hover binding; selected marks update on accent changes.
     bindAccent(style, panel, function() refresh() end)
     placeHeader(); refresh(); filter(); fit(false)
-    return {
+    local handle = {
         Get = snapshot,
         Set = function(value, silent)
             assign(value); refresh(); if not silent then emit() end
         end,
-        Reset = function() assign(original); refresh(); emit() end,
-        Clear = function()
-            if multiple then table.clear(selected); refresh(); emit() end
+        SetOptions = function(nextValues, value)
+            if setChoices(nextValues) then
+                updateOptions()
+                resizeList()
+                filter()
+                fit(false)
+            end
+            if value == nil then value = snapshot() end
+            assign(value)
+            refresh()
         end,
+        Reset = function() assign(original); refresh(); emit() end,
+        SelectAll = multiple and selectAll or nil,
+        Clear = clearSelection,
         SetOpen = setOpen,
     }
+    trackConfig(owner, options, handle, multiple and "table" or "string")
+    return handle
 end
 
 function Section:Dropdown(title: string, values: {string}, initial: string, onChanged: (string) -> (), options: ControlOptions?)
@@ -2536,13 +3800,20 @@ function Section:Slider(title: string, minimum: number, maximum: number, step: n
     local value = sliderValue(initial == initial and initial or minimum, minimum, maximum, step)
     local readout = text(row, "TextLabel", "", 15, {
         Size = UDim2.fromOffset(58, sliderHeaderHeight), Position = UDim2.new(1, -58, 0, 0),
-        TextColor3 = owner.style.textColors.Muted, TextXAlignment = Enum.TextXAlignment.Right,
+        TextColor3 = palette.accent:Lerp(owner.style.textColors.Primary, 0.28),
+        TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Center,
     })
+    bindAccent(owner.style, readout, function(object, color)
+        object.TextColor3 = color:Lerp(owner.style.textColors.Primary, 0.28)
+    end)
     local target = create("TextButton", row, {
-        Text = "", Size = UDim2.new(1, 0, 0, 30), Position = UDim2.fromOffset(0, 32),
+        Text = "", Size = UDim2.new(1, 0, 0, 28), Position = UDim2.fromOffset(0, sliderHeaderHeight),
         BackgroundTransparency = 1, Selectable = false, AutoButtonColor = false,
     })
-    local track = frame(target, palette.rail, { Size = UDim2.new(1, -24, 0, 8), Position = UDim2.fromOffset(12, 11) })
+    local track = frame(target, palette.rail, {
+        AnchorPoint = Vector2.new(0, 0.5), Size = UDim2.new(1, -24, 0, 8),
+        Position = UDim2.new(0, 12, 0.5, 0),
+    })
     round(track, 5)
     surface(track)
     local fill = frame(track, palette.accent)
@@ -2553,7 +3824,7 @@ function Section:Slider(title: string, minimum: number, maximum: number, step: n
     round(thumb, 8)
     polish(thumb, 1, 0.76)
     local thumbStroke = create("UIStroke", thumb, {Color = palette.accent, Thickness = 2, Transparency = 0.3})
-    bindAccent(owner.style, thumbStroke, function(object, color) object.Color = color end)
+    bindAccent(owner.style, thumbStroke, function(object, color) animate(object, 0, {Color = color}) end)
     local hovering = false
     target.MouseEnter:Connect(function() hovering = true; animate(thumb, 0.15, {Size = UDim2.fromOffset(18, 18)}) end)
     target.MouseLeave:Connect(function() hovering = false; if not owner.pointerDrag then animate(thumb, 0.15, {Size = UDim2.fromOffset(14, 14)}) end end)
@@ -2568,12 +3839,16 @@ function Section:Slider(title: string, minimum: number, maximum: number, step: n
         end
         readout.Text = string.format("%.6g", value)
     end
-    local function set(nextValue: number, animated: boolean?)
+    local function set(nextValue: number, animated: boolean?, silent: boolean?)
+        if not configNumber(nextValue) then return end
         nextValue = sliderValue(nextValue, minimum, maximum, step)
         if value == nextValue then return end
         value = nextValue
         redraw(animated)
-        onChanged(value)
+        if not silent then
+            if options and options.SaveKey then owner:QueueSave() end
+            onChanged(value)
+        end
     end
     local dragX, dragWidth
     local function move(screenX: number)
@@ -2597,7 +3872,9 @@ function Section:Slider(title: string, minimum: number, maximum: number, step: n
         move(input.Position.X)
     end)
     redraw()
-    return {Get = function() return value end, Set = function(nextValue) set(nextValue, true) end}
+    local handle = {Get = function() return value end, Set = function(nextValue, silent) set(nextValue, not silent, silent) end}
+    trackConfig(owner, options, handle, "number")
+    return handle
 end
 
 
@@ -2682,7 +3959,7 @@ local function makeColorPicker(owner)
     local style = owner.style
     local palette = style.theme
     local center = Vector2.new(0.5, 0.5)
-    local panel = frame(owner.modal, palette.rail, {
+    local panel = frame(owner.modal, palette.card, {
         Size = UDim2.new(1, -24, 1, -16), Position = UDim2.fromScale(0.5, 0.5),
         AnchorPoint = center, ZIndex = 2, Active = true, Visible = false,
     })
@@ -2709,12 +3986,6 @@ local function makeColorPicker(owner)
     })
     create("UIAspectRatioConstraint", wheel, { AspectRatio = 1, AspectType = Enum.AspectType.FitWithinMaxSize })
     drawColorWheel(wheel, style)
-    local shade = frame(wheel, Color3.new(), {
-        Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = center, ZIndex = 2,
-        Size = UDim2.fromScale(wheelRadius * 2, wheelRadius * 2),
-    })
-    circle(shade)
-
     text(panel, "TextLabel", "Brightness", 12, {
         Position = UDim2.new(0, 16, 1, -113), Size = UDim2.fromOffset(66, 27),
         TextColor3 = style.textColors.Muted, TextXAlignment = Enum.TextXAlignment.Left,
@@ -2755,7 +4026,6 @@ local function makeColorPicker(owner)
         preview.BackgroundColor3 = color
         brightnessMarker.Position = UDim2.fromScale(brightness, 0.5)
         brightnessMarker.BackgroundColor3 = color
-        shade.BackgroundTransparency = brightness
         gradient.Color = ColorSequence.new(Color3.new(), Color3.fromHSV(hue, saturation, 1))
         local values = { color.R, color.G, color.B }
         for index, box in ipairs(fields) do
@@ -2841,26 +4111,34 @@ function Section:ColorPicker(title: string, initial: Color3, onChanged: (Color3)
     local row = self:Row(title, 46, options)
     local color = initial
     local swatch
-    local target = button(row, "", UDim2.fromOffset(44, 44), function()
+    local function set(nextColor: Color3, silent: boolean?)
+        if typeof(nextColor) ~= "Color3" or color == nextColor then return end
+        color = nextColor
+        swatch.BackgroundColor3 = color
+        if not silent then
+            if options and options.SaveKey then owner:QueueSave() end
+            onChanged(color)
+        end
+    end
+    local target = button(row, "", UDim2.fromOffset(36, 36), function()
         owner:CloseModal(true)
         owner.panel.Visible = false
         if not owner.showColorPicker then owner.showColorPicker = makeColorPicker(owner) end
         owner.modal.Visible = true
-        owner.showColorPicker(title, color, function(nextColor)
-            color = nextColor
-            swatch.BackgroundColor3 = color
-            onChanged(color)
-        end)
+        owner.showColorPicker(title, color, set)
     end, true)
     target.BackgroundTransparency = 1
     centerControl(target)
     styleButton(target, true)
     swatch = frame(target, color, {
-        Size = UDim2.fromOffset(24, 24), Position = UDim2.fromOffset(10, 10),
+        Size = UDim2.fromOffset(22, 22), Position = UDim2.fromOffset(7, 7),
     })
     circle(swatch)
     swatch:SetAttribute("CustomColor", true)
     outline(swatch)
+    local handle = {Get = function() return color end, Set = function(nextColor, silent) set(nextColor, silent ~= false) end}
+    trackConfig(owner, options, handle, "Color3")
+    return handle
 end
 
 -- A reusable, ordered list with direct manipulation and keyboard-friendly arrows.
@@ -2870,15 +4148,18 @@ function Section:Priority(title: string, initial: {string}, onChanged: ({string}
     local theme = owner.style.theme
     local page = self.tab.page
     local row, label = self:Row(title, 0)
-    local pitch, height = 72, 62
+    local height, gap = 38, 5
+    local pitch = height + gap
+    local listHeight = #initial * pitch - gap
+    local rankWidth = math.max(26, 10 + math.max(2, #tostring(#initial)) * 8)
     row.AutomaticSize = Enum.AutomaticSize.None
-    row.Size = UDim2.new(1, 0, 0, 32 + #initial * pitch)
+    row.Size = UDim2.new(1, 0, 0, 32 + listHeight)
     label.AutomaticSize = Enum.AutomaticSize.None
     label.Size = UDim2.new(1, 0, 0, 26)
     label.TextColor3 = owner.style.textColors.Muted
-    local list = frame(row, theme.card, {Position = UDim2.fromOffset(0, 30), Size = UDim2.new(1, 0, 0, #initial * pitch), BackgroundTransparency = 1})
+    local list = frame(row, theme.card, {Position = UDim2.fromOffset(0, 30), Size = UDim2.new(1, 0, 0, listHeight), BackgroundTransparency = 1})
     local ordered, original = {}, {}
-    local held = nil
+    local held, activeDrag = nil, nil
     local function snapshot()
         local values = {}
         for index, item in ipairs(ordered) do values[index] = item.value end
@@ -2886,7 +4167,7 @@ function Section:Priority(title: string, initial: {string}, onChanged: ({string}
     end
     local function layout(animated)
         for index, item in ipairs(ordered) do
-            item.rank.Text = string.format("%02d.", index)
+            item.rank.Text = string.format("%02d", index)
             if item ~= held then
                 local goal = UDim2.fromOffset(0, (index - 1) * pitch)
                 if animated then animate(item.card, 0.20, {Position = goal}) else item.card.Position = goal end
@@ -2904,58 +4185,94 @@ function Section:Priority(title: string, initial: {string}, onChanged: ({string}
     end
     for index, value in ipairs(initial) do
         local card = frame(list, theme.control, {Position = UDim2.fromOffset(0, (index - 1) * pitch), Size = UDim2.new(1, 0, 0, height)})
-        round(card, 10)
+        round(card, 8)
         local border = surface(card)
         registerGlass(card, 0.68)
-        local grip = text(card, "TextButton", "", 24, {AnchorPoint=Vector2.new(1,0.5), Position=UDim2.new(1,-8,0.5,0), Size=UDim2.fromOffset(56,48), BackgroundColor3=theme.rail, BackgroundTransparency=0, TextColor3=theme.muted, AutoButtonColor=false, Selectable=false})
-        round(grip,8)
-        outline(grip)
+        local grip = frame(card, theme.rail, {
+            AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0),
+            Size = UDim2.fromOffset(10, 17), BackgroundTransparency = 1, Active = false,
+        })
         local gripDots = {}
-        for dy=0,2 do
-            for dx=0,1 do
-                local dot=frame(grip,theme.muted,{Size=UDim2.fromOffset(5,5), Position=UDim2.fromOffset(19+dx*12,9+dy*12),Active=false})
-                round(dot,2)
-                table.insert(gripDots,dot)
+        local hovering = false
+        local function highlightGrip()
+            local color = hovering and theme.accent or owner.style.textColors.Muted
+            for _, dot in ipairs(gripDots) do animate(dot, 0.14, {BackgroundColor3 = color}) end
+        end
+        for y = 0, 2 do
+            for x = 0, 1 do
+                local dot = frame(grip, owner.style.textColors.Muted, {
+                    Size = UDim2.fromOffset(3, 3), Position = UDim2.fromOffset(x * 7, y * 7), Active = false,
+                })
+                round(dot, 2)
+                table.insert(gripDots, dot)
             end
         end
-        local rank = text(card, "TextLabel", "", 23, {Position=UDim2.fromOffset(14,0), Size=UDim2.fromOffset(50,height), TextColor3=theme.accent, Font=Enum.Font.GothamBold, TextXAlignment=Enum.TextXAlignment.Left})
-        bindAccent(owner.style, rank, function(object, color) object.TextColor3 = color end)
-        text(card, "TextLabel", value, 18, {Position=UDim2.fromOffset(70,0), Size=UDim2.new(1,-144,1,0), TextXAlignment=Enum.TextXAlignment.Left, Font=Enum.Font.GothamMedium})
+        bindAccent(owner.style, grip, highlightGrip)
+        local rank = text(card, "TextLabel", "", 12, {
+            AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 9, 0.5, 0),
+            Size = UDim2.fromOffset(rankWidth, 21), BackgroundColor3 = theme.accentSurface, BackgroundTransparency = 0,
+            TextColor3 = theme.accent:Lerp(owner.style.textColors.Primary, 0.24), Font = Enum.Font.GothamBold,
+        })
+        round(rank, 6)
+        bindAccent(owner.style, rank, function(object, color, background)
+            object.TextColor3 = color:Lerp(owner.style.textColors.Primary, 0.24)
+            object.BackgroundColor3 = background
+        end)
+        local labelInset = 19 + rankWidth
+        text(card, "TextLabel", value, 14, {
+            Position = UDim2.fromOffset(labelInset, 0), Size = UDim2.new(1, -labelInset - 34, 1, 0),
+            TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamMedium,
+        })
         local item = {card=card, rank=rank, value=value}
         table.insert(ordered,item); table.insert(original,item)
-        grip.MouseEnter:Connect(function() for _, dot in ipairs(gripDots) do animate(dot,0.14,{BackgroundColor3=theme.accent}) end end)
-        grip.MouseLeave:Connect(function() for _, dot in ipairs(gripDots) do animate(dot,0.14,{BackgroundColor3=theme.muted}) end end)
-        grip.InputBegan:Connect(function(input)
+        local dragTarget = create("TextButton", card, {
+            Name = "Reorder " .. value, Text = "", Size = UDim2.fromScale(1, 1),
+            BackgroundTransparency = 1, AutoButtonColor = false, Selectable = false, ZIndex = 2,
+        })
+        dragTarget.MouseEnter:Connect(function()
+            hovering = true
+            highlightGrip()
+        end)
+        dragTarget.MouseLeave:Connect(function()
+            hovering = false
+            highlightGrip()
+        end)
+        dragTarget.InputBegan:Connect(function(input)
             local kind = input.UserInputType
-            if owner.pointerDrag or owner.modal.Visible or owner.closeDropdown or (kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.Touch) then return end
-            owner:CloseDropdown()
+            local touch = kind == Enum.UserInputType.Touch
+            if owner.pointerDrag or owner.modal.Visible or owner.closeDropdown
+                or (kind ~= Enum.UserInputType.MouseButton1 and not touch) then return end
+            local start = input.Position
             local startIndex = table.find(ordered, item)
             local oldScroll = page.ScrollingEnabled
-            local scaleY = math.max(0.01, list.AbsoluteSize.Y / (#ordered * pitch))
-            local offset = (input.Position.Y - card.AbsolutePosition.Y) / scaleY
-            held = item
-            animate(card, 0, {Position = card.Position})
-            card.ZIndex = 4
-            page.ScrollingEnabled = false
-            animate(card, 0.15, {BackgroundColor3 = theme.accentSurface})
-            animate(border, 0.15, {Color = theme.accent, Transparency = 0})
-            local pointerY = input.Position.Y
-            local function placeCard()
-                local top = math.clamp((pointerY - list.AbsolutePosition.Y) / scaleY - offset, 0, (#ordered - 1) * pitch)
+            local scaleY = math.max(0.01, list.AbsoluteSize.Y / listHeight)
+            local offset = (start.Y - card.AbsolutePosition.Y) / scaleY
+            local drag
+            local function begin()
+                if owner.pointerDrag ~= drag or owner.destroyed then return end
+                held = item
+                animate(card, 0, {Position = card.Position})
+                card.ZIndex = 4
+                page.ScrollingEnabled = false
+                animate(card, 0.15, {BackgroundColor3 = theme.accentSurface})
+                animate(border, 0.15, {Color = theme.accent, Transparency = 0})
+            end
+            drag = {input = input, update = function(x, y)
+                if held ~= item then
+                    local distance = math.max(math.abs(x - start.X), math.abs(y - start.Y))
+                    if touch then
+                        if distance > 10 then owner:ReleasePointer() end
+                        return
+                    end
+                    if distance < 4 then return end
+                    begin()
+                end
+                local top = math.clamp((y - list.AbsolutePosition.Y) / scaleY - offset, 0, (#ordered - 1) * pitch)
                 animate(card, 0, {Position = UDim2.fromOffset(0, top)})
                 reorder(item, math.floor(top / pitch + 0.5) + 1)
-            end
-            local scrollConnection
-            local drag = {input = input, update = function(_, y)
-                pointerY = y
-                placeCard()
             end, finish = function()
-                if scrollConnection then
-                    scrollConnection:Disconnect()
-                    local index = table.find(owner.connections, scrollConnection)
-                    if index then table.remove(owner.connections, index) end
-                end
-                if owner.destroyed then return end
+                activeDrag = nil
+                if owner.destroyed or held ~= item then return end
                 held = nil
                 page.ScrollingEnabled = oldScroll
                 card.ZIndex = 1
@@ -2965,31 +4282,15 @@ function Section:Priority(title: string, initial: {string}, onChanged: ({string}
                 if table.find(ordered, item) ~= startIndex then onChanged(snapshot()) end
             end}
             owner.pointerDrag = drag
-            scrollConnection = RunService.Heartbeat:Connect(function(dt)
-                if owner.pointerDrag ~= drag or not row.Parent then return end
-                local windowHeight = page.AbsoluteWindowSize.Y
-                local edge = math.min(42, windowHeight / 3)
-                if edge <= 0 then return end
-                local fromTop = pointerY - page.AbsolutePosition.Y
-                local speed = math.clamp((fromTop - windowHeight + edge) / edge, 0, 1)
-                    - math.clamp((edge - fromTop) / edge, 0, 1)
-                if speed == 0 then return end
-                local current = page.CanvasPosition
-                local limit = math.max(0, page.AbsoluteCanvasSize.Y - windowHeight)
-                local nextY = math.clamp(current.Y + speed * 500 * math.min(dt, 0.05), 0, limit)
-                if nextY ~= current.Y then
-                    page.CanvasPosition = Vector2.new(current.X, nextY)
-                    placeCard()
-                end
-            end)
-            table.insert(owner.connections, scrollConnection)
+            activeDrag = drag
+            if touch then task.delay(0.18, begin) end
         end)
     end
     layout(false)
     return {
         Get = snapshot,
         Reset = function()
-            if held then owner:ReleasePointer() end
+            if activeDrag and owner.pointerDrag == activeDrag then owner:ReleasePointer() end
             ordered = table.clone(original)
             layout(true)
             onChanged(snapshot())
@@ -3020,7 +4321,7 @@ function Section:Progress(title: string, initial: number)
 end
 
 local Library = {
-    ThemeNames = table.freeze(table.clone(patternNames)),
+    ThemeNames = table.freeze(table.clone(themeNames)),
     PaletteNames = table.freeze(table.clone(themeNames)),
     PatternNames = table.freeze(table.clone(patternNames)),
     IconLicense = "https://lucide.dev/license",
@@ -3031,6 +4332,114 @@ local Library = {
 function Library:ColorText(value: string, color: Color3): string
     local escaped = value:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
     return string.format('<font color="#%02X%02X%02X">%s</font>', math.round(color.R * 255), math.round(color.G * 255), math.round(color.B * 255), escaped)
+end
+
+
+local function addConfigControls(window, settingsTab)
+    local store = window.settingsStore
+    local saved = settingsTab:AddSection("Saved configurations")
+    local createSection = settingsTab:AddSection("Create configuration")
+    local autoloadSection = settingsTab:AddSection("Account autoload")
+    local input = createSection:Input("Config name", "", function() end)
+    local selected, chooser
+    local status
+    local autoloadLabel
+    local function report(copy, kind, title)
+        if window.destroyed then return end
+        status.Text = copy
+        if kind then window:Notify({Kind = kind, Title = title or "Configurations", Text = copy}) end
+    end
+    local function refresh(reset: boolean?, announceFailure: boolean?)
+        local names = store.ListConfigs(window.settingsScope)
+        local autoload = store.GetAutoload(window.settingsScope)
+        autoloadLabel.Text = autoload and "Autoload: " .. autoload or "Autoload: None"
+        if not names then
+            report("Could not read the config list.", announceFailure and "Error" or nil)
+            return nil
+        end
+        if reset or (selected and not table.find(names, selected)) then
+            selected = autoload and table.find(names, autoload) and autoload or nil
+        end
+        chooser.SetOptions(names, selected or "")
+        return names
+    end
+    local function run(action)
+        return function()
+            if window.configBusy or window.destroyed then return end
+            window.configBusy = true
+            local ok, reason = pcall(action)
+            window.configBusy = false
+            if not ok and not window.destroyed then
+                report("Could not complete the config action.", "Error")
+                warn("[Graphite] Config action failed: " .. tostring(reason))
+            end
+        end
+    end
+    chooser = saved:Dropdown("Saved config", {}, "", function(value)
+        selected = value ~= "" and value or nil
+        if selected then report("Selected " .. selected .. ".") end
+    end, {AllowEmpty = true, Placeholder = "Select a config"})
+    local function createConfig(autoload: boolean)
+        local name, reason = store.SaveConfig(window.settingsScope, input.GetDraft(), window:SnapshotSettings(), false)
+        if not name then report(reason, "Warning", "Create config"); return end
+        selected = name
+        local assigned = autoload and store.SetAutoload(window.settingsScope, name)
+        refresh()
+        if assigned then
+            report("Created " .. name .. " and enabled autoload.", "Success", "Config created")
+        elseif autoload then
+            report("Created " .. name .. ". Could not set autoload.", "Warning", "Config created")
+        else
+            report("Created " .. name .. ".", "Success", "Config created")
+        end
+    end
+    createSection:Button("Create config", "Create", run(function() createConfig(false) end))
+    createSection:Button("Create as autoload", "Create & set", run(function() createConfig(true) end))
+    saved:Button("Load selected config", "Load", run(function()
+        if not selected then report("Select a config to load.", "Warning"); return end
+        local profile, name = store.LoadConfig(window.settingsScope, selected)
+        if not profile then refresh(); report("Could not load the selected config.", "Error"); return end
+        window:CloseModal(true)
+        window:ApplySettings(profile)
+        window:QueueSave()
+        report("Loaded " .. (name or selected) .. ".", "Success", "Config loaded")
+    end))
+    saved:Button("Overwrite selected config", "Overwrite", run(function()
+        if not selected then report("Select a config to overwrite.", "Warning"); return end
+        local scope, target = window.settingsScope, selected
+        window:OpenList("Overwrite " .. target .. "?", {
+            {title = "Keep existing config", action = function() window:CloseModal() end},
+            {title = "Overwrite with current settings", glyph = "upload", action = run(function()
+                window:CloseModal()
+                if window.settingsScope ~= scope then return end
+                local name, reason = store.SaveConfig(scope, target, window:SnapshotSettings(), true)
+                if not name then refresh(); report(reason, "Error", "Overwrite config"); return end
+                report("Updated " .. name .. ".", "Success", "Config overwritten")
+            end)},
+        })
+    end))
+    saved:Button("Refresh list", "Refresh", run(function()
+        local names = refresh(false, true)
+        if names then
+            report(#names == 1 and "1 saved config." or tostring(#names) .. " saved configs.", "Info", "List refreshed")
+        end
+    end))
+    autoloadSection:Button("Autoload selected config", "Set", run(function()
+        local name = selected
+        if not name then report("Select a config for autoload.", "Warning"); return end
+        if not store.SetAutoload(window.settingsScope, name) then report("Could not set autoload.", "Error"); return end
+        refresh()
+        report(name .. " will load for this account next time.", "Success", "Autoload enabled")
+    end))
+    autoloadSection:Button("Clear account autoload", "Clear", run(function()
+        if not store.SetAutoload(window.settingsScope, nil) then report("Could not clear autoload.", "Error"); return end
+        refresh()
+        report("Autoload cleared for this account.", "Info", "Autoload cleared")
+    end))
+    autoloadLabel = autoloadSection:Label("")
+    status = saved:Label("Create or select a saved config.")
+    window.refreshConfigs = refresh
+    refresh(true)
 end
 
 function Library:CreateWindow(options: WindowOptions?)
@@ -3049,16 +4458,24 @@ function Library:CreateWindow(options: WindowOptions?)
         parent = instance
     end
     local window = Window.new(parent, settings.Title, settings)
+    window:StartSession(settings)
     local themes = window:AddTab("Themes", "palette", {Dock=true})
+    local presets = themes:AddSection("Theme presets", {Collapsible = false})
+    window.themeSelector = presets:Dropdown("Theme", themeNames, "Graphite", function(name)
+        window:SetTheme(name)
+    end, {Description = "Applies the theme's colors, accent, and matching background."})
     local patterns = themes:AddSection("Background", {Collapsible=false})
     window.patternSelector = patterns:Dropdown("Background style", patternNames, "Solid", function(name)
         window:SetPattern(name)
     end)
     patterns:Label("Choose a background without changing your accent or interface colors.")
+    window.backgroundSlider = patterns:Slider("Background intensity", 0, 100, 5, 85, function(value)
+        window:SetBackgroundIntensity(value / 100)
+    end, {Description = "Blends the pattern into the theme across the window and sidebar."})
     local glass = themes:AddSection("Glass and motion", {Collapsible=false})
-    glass:Slider("Glass strength",0,100,5,85,function(value) window:SetGlassStrength(value/100) end)
-    glass:Toggle("Animate background",true,function(value) window:SetPatternMotion(value) end)
-    glass:Label("Higher glass strength reveals more of the pattern through cards and buttons. Solid backgrounds remain opaque.")
+    local glassSlider = glass:Slider("Glass strength",0,100,5,85,function(value) window:SetGlassStrength(value/100) end)
+    local motionToggle = glass:Toggle("Animate background",true,function(value) window:SetPatternMotion(value) end)
+    glass:Label("Glass strength controls how much of the background shows through cards and controls.")
     local settingsTab = window:AddTab("Settings", "settings", {Dock=true})
     local ui = settingsTab:AddSection("UI", {Collapsible=false})
     local scaleSlider = ui:Slider("UI size",0.25,1,0.05,window.uiScale,function(value) window:SetUIScale(value) end)
@@ -3076,12 +4493,91 @@ function Library:CreateWindow(options: WindowOptions?)
             bindButton.Text=window.toggleKeys[1].Name
         end
     end)
-    ui:Toggle("Animations",window.style.animations,function(value) window:SetAnimations(value) end)
-    ui:Slider("Animation speed",0.25,2.5,0.25,window.style.animationSpeed,function(value) window:SetAnimationSpeed(value) end)
+    local animationToggle = ui:Toggle("Animations",window.style.animations,function(value) window:SetAnimations(value) end)
+    local speedSlider = ui:Slider("Animation speed",0.25,4,0.25,window.style.animationSpeed,function(value) window:SetAnimationSpeed(value) end)
+    local launcherToggle = ui:Toggle("Show floating button", window.launcherEnabled, function(value)
+        window:SetLauncherVisible(value)
+    end, {Description = "Shows the draggable reopen button when minimized. Without it, use your shortcut or a two-finger tap."})
+    window.autoHideToggle = ui:Toggle("Auto Hide UI", window.autoHide, function(value)
+        window:SetAutoHide(value)
+    end, {Description = "Start minimized the next time this UI runs."})
     ui:Button("Kill Hub","Unload",function() window:RequestClose() end)
+    local session = settingsTab:AddSection("Session", {Collapsible = false})
+    window.teleportToggle = session:Toggle("Auto Execute on Teleport", false, function(value)
+        window:SetAutoExecuteOnTeleport(value)
+    end, {Description = "Runs the developer-provided TeleportScript after teleporting. Requires queue_on_teleport support."})
+    window.rejoinToggle = session:Toggle("Auto Rejoin", false, function(value)
+        window:SetAutoRejoin(value)
+    end, {Description = "Reconnects after disconnecting, with up to five spaced attempts."})
+    window:SetAutoExecuteOnTeleport(settings.AutoExecuteOnTeleport == true)
+    window:SetAutoRejoin(settings.AutoRejoin == true)
+    local display = settingsTab:AddSection("Display")
+    local descriptionsToggle = display:Toggle("Descriptions", window.descriptionsVisible, function(value) window:SetDescriptionsVisible(value) end)
+    local navigationToggle = display:Toggle("Show tab bar", not window.navigationHidden, function(value) window:SetTabBarVisible(value) end)
+    local noticeSelector = display:Dropdown("Notification position", {
+        "TopLeft", "TopCenter", "TopRight", "BottomLeft", "BottomCenter", "BottomRight",
+    }, window.notificationPosition, function(value) window:SetNotificationPosition(value) end)
     local colors = settingsTab:AddSection("Appearance")
-    colors:ColorPicker("Accent color",window.style.theme.accent,function(color) window:SetAccentColor(color) end)
-    colors:ColorPicker("Surface tint",window.style.theme.background,function(color) window:SetSurfaceColor(color) end)
+    window.compactTextToggle = colors:Toggle("Compact text", window.style.compactText, function(value)
+        window:SetCompactText(value)
+    end, {Description = "Reduces the space around short text and keeps wrapped text readable."})
+    window.fontSelector = colors:Dropdown("Font", uiFontNames, window.style.fontChoice, function(value)
+        window:SetFont(value)
+    end, {Description = "Changes the typeface across the interface."})
+    local radiusSlider = colors:Slider("Corner radius", 0, 24, 1, window.style.cornerRadius, function(value) window:SetCornerRadius(value) end)
+    window.accentPicker = colors:ColorPicker("Accent color",window.style.theme.accent,function(color) window:SetAccentColor(color) end)
+    window.surfacePicker = colors:ColorPicker("Surface tint",window.style.theme.background,function(color) window:SetSurfaceColor(color) end)
+    window.launcherToggle = launcherToggle
+    window.descriptionsToggle = descriptionsToggle
+    window.navigationToggle = navigationToggle
+    window.settingsStore = makeSettingsStore(settings, Players.LocalPlayer)
+    window.savedControls, window.loadedValues = {}, {}
+    local storage = settingsTab:AddSection("Saving", {Collapsible = false})
+    local startupNotice
+    if window.settingsStore then
+        window.settingsScope = window.settingsStore.Scope
+        window.settingsBaseTheme = table.clone(window.style.theme)
+        window.settingsDefaultKeys = table.clone(window.toggleKeys)
+        window.settingsDefaults = window:SnapshotSettings()
+        window.syncSettingControls = function()
+            launcherToggle.Set(window.launcherEnabled, true)
+            descriptionsToggle.Set(window.descriptionsVisible, true)
+            navigationToggle.Set(not window.navigationHidden, true)
+            noticeSelector.Set(window.notificationPosition, true)
+            radiusSlider.Set(window.style.cornerRadius, true)
+            animationToggle.Set(window.style.animations, true)
+            motionToggle.Set(window.patternMotion ~= false, true)
+            speedSlider.Set(window.style.animationSpeed, true)
+            scaleSlider.Set(window.uiScale, true)
+            glassSlider.Set(window.glassStrength * 100, true)
+            bindButton.Text = window.toggleKeys[1].Name
+        end
+        window.scopeSelector = storage:Dropdown("Save scope", {"Per account", "For all accounts"}, window.settingsScope, function(scope)
+            window:SetSettingsScope(scope)
+        end)
+        window.settingsStatus = storage:Label("Changes save automatically.")
+        addConfigControls(window, settingsTab)
+        local autoload = window.settingsStore.GetAutoload(window.settingsScope)
+        local profile = autoload and window.settingsStore.LoadConfig(window.settingsScope, autoload)
+        if profile then
+            window:ApplySettings(profile)
+            window.settingsStatus.Text = "Autoloaded " .. autoload .. "."
+            startupNotice = {Kind = "Success", Title = "Autoload", Text = window.settingsStatus.Text}
+        else
+            profile = window.settingsStore.Load(window.settingsScope)
+            if profile then window:ApplySettings(profile) else window:QueueSave() end
+            if autoload then
+                window.settingsStatus.Text = "Autoload unavailable. Using regular settings."
+                startupNotice = {Kind = "Warning", Title = "Autoload", Text = window.settingsStatus.Text}
+            elseif profile then
+                window.settingsStatus.Text = "Saved settings loaded."
+            end
+        end
+    else
+        storage:Label(settings.SaveSettings == false and "Automatic saving is disabled for this window." or "Automatic saving requires file storage in this environment.")
+    end
+    window:SetOpen(settings.OpenOnLoad ~= false and not window.autoHide)
+    if window.isOpen and startupNotice then window:Notify(startupNotice) end
     return window
 end
 

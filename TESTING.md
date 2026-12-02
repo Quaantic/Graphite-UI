@@ -13,3 +13,16 @@
 - Kill Hub: cancel once, then confirm; only the UI should be destroyed.
 
 These are manual checks, not assertions that they have passed.
+
+## Updated source refactor and key UI
+
+- Run python build.py --check; four generated files must match the manifest.
+- Run the main preview and exercise all controls, Themes, Settings, saved configurations and notifications.
+- Run the key preview on desktop; check that four Player rows fit without clipping, and that unknown runtime displays a fallback.
+- Pass Executor = "Preview runtime" and check the display override. No new network calls should occur for this field.
+- Add ten long changelog releases and verify scroll wheel, touch scrolling, last release visibility, text wrapping and dividers. Test ChangelogSeparators = false and ShowChangelog = false.
+- Check ShowUpdateLog with both a plain string and release tables; check close and reopen behavior.
+- Test invalid key, GRAPHITE-DEMO, loading callbacks, closing during validation, repeated opening, and Destroy cleanup.
+- Test small/mobile viewports. Side cards are intentionally hidden by the original compact mode.
+
+The source split preserves the uploaded MainLib code exactly apart from generated header/newline normalization. Luau compilation and live GUI rendering require a Roblox/Luau environment; freshness alone is not a runtime test.
