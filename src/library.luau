@@ -2696,6 +2696,7 @@ function Section:Priority(title: string, initial: {string}, onChanged: ({string}
         grip.InputBegan:Connect(function(input)
             local kind = input.UserInputType
             if owner.pointerDrag or owner.modal.Visible or owner.closeDropdown or (kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.Touch) then return end
+            owner:CloseDropdown()
             local startIndex = table.find(ordered, item)
             local oldScroll = page.ScrollingEnabled
             local scaleY = math.max(0.01, list.AbsoluteSize.Y / (#ordered * pitch))
@@ -2706,11 +2707,22 @@ function Section:Priority(title: string, initial: {string}, onChanged: ({string}
             page.ScrollingEnabled = false
             animate(card, 0.15, {BackgroundColor3 = theme.accentSurface})
             animate(border, 0.15, {Color = theme.accent, Transparency = 0})
-            owner.pointerDrag = {input = input, update = function(_, y)
-                local top = math.clamp((y - list.AbsolutePosition.Y) / scaleY - offset, 0, (#ordered - 1) * pitch)
+            local pointerY = input.Position.Y
+            local function placeCard()
+                local top = math.clamp((pointerY - list.AbsolutePosition.Y) / scaleY - offset, 0, (#ordered - 1) * pitch)
                 animate(card, 0, {Position = UDim2.fromOffset(0, top)})
                 reorder(item, math.floor(top / pitch + 0.5) + 1)
+            end
+            local scrollConnection
+            local drag = {input = input, update = function(_, y)
+                pointerY = y
+                placeCard()
             end, finish = function()
+                if scrollConnection then
+                    scrollConnection:Disconnect()
+                    local index = table.find(owner.connections, scrollConnection)
+                    if index then table.remove(owner.connections, index) end
+                end
                 if owner.destroyed then return end
                 held = nil
                 page.ScrollingEnabled = oldScroll
@@ -2720,6 +2732,25 @@ function Section:Priority(title: string, initial: {string}, onChanged: ({string}
                 layout(true)
                 if table.find(ordered, item) ~= startIndex then onChanged(snapshot()) end
             end}
+            owner.pointerDrag = drag
+            scrollConnection = RunService.Heartbeat:Connect(function(dt)
+                if owner.pointerDrag ~= drag or not row.Parent then return end
+                local windowHeight = page.AbsoluteWindowSize.Y
+                local edge = math.min(42, windowHeight / 3)
+                if edge <= 0 then return end
+                local fromTop = pointerY - page.AbsolutePosition.Y
+                local speed = math.clamp((fromTop - windowHeight + edge) / edge, 0, 1)
+                    - math.clamp((edge - fromTop) / edge, 0, 1)
+                if speed == 0 then return end
+                local current = page.CanvasPosition
+                local limit = math.max(0, page.AbsoluteCanvasSize.Y - windowHeight)
+                local nextY = math.clamp(current.Y + speed * 500 * math.min(dt, 0.05), 0, limit)
+                if nextY ~= current.Y then
+                    page.CanvasPosition = Vector2.new(current.X, nextY)
+                    placeCard()
+                end
+            end)
+            table.insert(owner.connections, scrollConnection)
         end)
     end
     layout(false)
