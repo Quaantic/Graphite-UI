@@ -16,7 +16,7 @@ These are manual checks, not assertions that they have passed.
 
 ## Updated source refactor and key UI
 
-- Run python build.py --check; four generated files must match the manifest.
+- Run python build.py --check; two libraries and two standalone examples must match the source.
 - Run the main preview and exercise all controls, Themes, Settings, saved configurations and notifications.
 - Run the key preview on desktop; check that four Player rows fit without clipping, and that unknown runtime displays a fallback.
 - Pass Executor = "Preview runtime" and check the display override. No new network calls should occur for this field.

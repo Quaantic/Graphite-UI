@@ -11,7 +11,8 @@ def read(path):
     return (ROOT / path).read_text(encoding="utf-8")
 
 def bundle(paths):
-    return "".join(read(path).rstrip("\n") + "\n" if not read(path).endswith("\n") else read(path) for path in paths)
+    parts = [read(path) for path in paths]
+    return "".join(part if part.endswith("\n") else part + "\n" for part in parts)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -20,22 +21,31 @@ def main():
     manifest = json.loads(read("src/manifest.json"))
     core, key = bundle(manifest["main"]), bundle(manifest["key"])
     outputs = {
-        "GraphiteLibrary.lua": HEADER + core,
-        "GraphiteKeySystem.lua": HEADER + key,
-        "GraphitePreview.lua": HEADER + "local function buildLibrary()\n" + core + "end\n\nlocal library = buildLibrary()\n" + read("examples/MainPreview.luau"),
-        "GraphiteKeyPreview.lua": HEADER + "local function buildKeySystem()\n" + key + "end\n\nlocal keySystem = buildKeySystem()\n" + read("examples/KeyPreview.luau"),
+        "dist/GraphiteLibrary.lua": HEADER + core,
+        "dist/GraphiteKeySystem.lua": HEADER + key,
+        "examples/MainPreview.luau": HEADER + "local function buildLibrary()\n" + core + "end\n\nlocal library = buildLibrary()\n" + read("src/examples/MainTest.luau"),
+        "examples/KeyPreview.luau": HEADER + "local function buildKeySystem()\n" + key + "end\n\nlocal keySystem = buildKeySystem()\n" + read("src/examples/KeyTest.luau"),
     }
     failed = False
     for name, content in outputs.items():
-        path = ROOT / "dist" / name
+        path = ROOT / name
         if args.check:
             matches = path.exists() and path.read_text(encoding="utf-8") == content
             print(f"{name}: {'source match' if matches else 'stale or missing'}")
             failed |= not matches
         else:
-            path.parent.mkdir(exist_ok=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(content.encode("utf-8"))
             print(f"{name}: {len(content.splitlines())} lines")
+    for name in ("dist/GraphitePreview.lua", "dist/GraphiteKeyPreview.lua"):
+        path = ROOT / name
+        if path.exists():
+            if args.check:
+                print(f"{name}: obsolete preview; run build.py")
+                failed = True
+            else:
+                path.unlink()
+                print(f"{name}: removed obsolete preview")
     return int(failed)
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # Graphite Key System
 
-The key module controls presentation, not licensing. Use dist/GraphiteKeySystem.lua as a local ModuleScript called GraphiteKeySystem and require it from a LocalScript. For a UI-only demonstration, run the complete dist/GraphiteKeyPreview.lua on a Roblox client.
+The key module controls presentation, not licensing. Use dist/GraphiteKeySystem.lua as a local ModuleScript called GraphiteKeySystem and require it from a LocalScript. For a UI-only demonstration, run the complete examples/KeyPreview.luau on a Roblox client.
 
 ## Configuration
 
@@ -63,4 +63,4 @@ The Player panel detects the runtime label locally if supported; it never collec
 
 ## Maintenance
 
-Edit src/key/components/PlayerAndChangelog.luau for player/changelog rendering, src/key/KeySystem.luau for the key modal, and examples/KeyPreview.luau for the demonstration. Run python build.py and python build.py --check.
+Edit src/key/components/PlayerAndChangelog.luau for player/changelog rendering, src/key/KeySystem.luau for the key modal, and src/examples/KeyTest.luau for the demonstration. Run python build.py and python build.py --check.

@@ -44,7 +44,14 @@ window:Select(tab)
 
 Only load remote code you trust and have reviewed. The URL follows the main branch; pin a reviewed commit for reproducible builds. If your environment does not support this loader, load the bundled file locally using your environment's supported mechanism. The library requires Roblox client GUI APIs and a local PlayerGui. The built-in Themes and Settings tabs are created automatically.
 
-To explore all components, open [GraphitePreview.lua](dist/GraphitePreview.lua) and run the complete standalone file in a compatible environment. It already includes the library and requires no external downloads. All showcase callbacks affect only temporary UI state.
+To explore all components, open [MainPreview.luau](examples/MainPreview.luau) and run the complete standalone file in a compatible environment. It already includes the library and requires no external downloads. All showcase callbacks affect only temporary UI state.
+
+## Standalone component tests
+
+- [MainPreview.luau](examples/MainPreview.luau): complete standalone UI test. Component tabs use literal API names: Button, Toggle, Dropdown, MultiDropdown, Slider, Input, ColorPicker, Priority, Progress, Notifications, Window, Search, Configuration and Icons. Includes Get/Set, dropdown mutation, themes, window methods and isolated in-memory configuration tests. Built-in Themes and Settings remain available.
+- [KeyPreview.luau](examples/KeyPreview.luau): standalone key UI tests. Use GRAPHITE-DEMO for success, GRAPHITE-ERROR for a simulated loading failure, GRAPHITE-THROW for a simulated validator exception, and any other value for invalid-key feedback. The success callback opens a structured update log. Edit TEST_PROVIDER_BUTTONS in src/examples/KeyTest.luau and rebuild to test the alternative provider layout.
+
+Both examples already contain the necessary library; no external downloads are needed. Edit src/examples/ rather than generated examples/. Session automation options are not exercised by these tests. The old preview paths under dist/ have been removed.
 
 ## Icons
 
@@ -126,7 +133,7 @@ end)
 | Priority | `Priority(title, items, callback)` |
 | Progress | `Progress(title, initialPercent)` |
 
-Use colon syntax for section and window methods. The priority handle exposes `priority.Get()` and `priority.Reset()`; the progress handle uses `progress:Set(percent)`. Most interactive controls accept an optional `{Description = "Help text"}` table. See [the showcase source](examples/MainPreview.luau) for additional working examples.
+Use colon syntax for section and window methods. The priority handle exposes `priority.Get()` and `priority.Reset()`; the progress handle uses `progress:Set(percent)`. Most interactive controls accept an optional `{Description = "Help text"}` table. See [the editable component test source](src/examples/MainTest.luau) for additional working examples.
 
 ## Themes and automatic settings
 
@@ -198,7 +205,7 @@ KeySystem:Open({
 })
 ```
 
-The standalone [GraphiteKeyPreview.lua](dist/GraphiteKeyPreview.lua) uses the public test key `GRAPHITE-DEMO`. The Get Key and Discord buttons invoke optional callbacks `OnGetKey` and `OnDiscord`; no provider or invite is hardcoded. The default access accent is Graphite orange; override `Accent = Color3.fromRGB(...)` if desired. For a production application, supply your own server-backed validator and enforce authorization on the server for protected operations. The client UI is not a security boundary. No credentials or private keys belong in public client code.
+The standalone [KeyPreview.luau](examples/KeyPreview.luau) uses the public test key `GRAPHITE-DEMO`. The Get Key and Discord buttons invoke optional callbacks `OnGetKey` and `OnDiscord`; no provider or invite is hardcoded. The default access accent is Graphite orange; override `Accent = Color3.fromRGB(...)` if desired. For a production application, supply your own server-backed validator and enforce authorization on the server for protected operations. The client UI is not a security boundary. No credentials or private keys belong in public client code.
 
 ## Repository layout
 
@@ -218,9 +225,10 @@ src/
     components/   Styling, notifications, player and changelog
     KeySystem.luau
     UpdateLog.luau
+  examples/       Editable MainTest and KeyTest sources
   manifest.json   Ordered build inputs
-examples/         MainPreview and KeyPreview
-dist/             Four generated standalone files
+examples/         Two generated standalone component tests
+dist/             Two reusable standalone libraries
 docs/             Key system configuration guide
 build.py          Dependency-free build and freshness check
 ```
@@ -236,7 +244,7 @@ python build.py
 python build.py --check
 ```
 
-On Windows, `py build.py` is another option. Commit the source changes and regenerated distribution files together; do not edit generated files by hand.
+On Windows, `py build.py` is another option. Commit the source changes and regenerated libraries/examples together; do not edit generated files by hand.
 
 The build check verifies bundle freshness, not live client behavior. See [TESTING.md](TESTING.md) for runtime verification.
 
