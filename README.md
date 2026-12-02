@@ -1,5 +1,9 @@
 # Graphite UI
 
+**Created and developed by `im_zenoir` & `gu1fzz`.**
+
+[Library creators, resource credits and attributions](CREDITS.md)
+
 A standalone, themeable Luau interface library for UI prototypes, component showcases and authorized Roblox client interfaces. Graphite includes animated controls, searchable navigation, draggable priorities and built-in appearance settings.
 
 ## Quick start

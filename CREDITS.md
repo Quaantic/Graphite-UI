@@ -1,8 +1,19 @@
 # Credits
 
+## Graphite UI — Library Creators
+
+Graphite UI is created and developed by:
+
+| Creator | Role |
+| --- | --- |
+| **im_zenoir** | Library Creator & Developer |
+| **gu1fzz** | Library Creator & Developer |
+
+## Third-party Resources & Attributions
+
 The core is derived from the library source provided by the user (6942x/LibraryDevelopment). Its redistribution license was not established; check permission before making a public repository or distributing it further.
 
-Native adaptations of Uiverse elements supplied in this conversation:
+Native adaptations of Uiverse elements and design references:
 
 - From Uiverse.io by adamgiebl - https://uiverse.io/adamgiebl/curvy-earwig-79 — MIT License, Copyright (c) adamgiebl (Adam Giebl)
 - From Uiverse.io by SelfMadeSystem - https://uiverse.io/SelfMadeSystem/warm-lion-64 — MIT License, Copyright (c) SelfMadeSystem (SelfMadeSystem), SelfMadeSystem (SelfMadeSystem)
