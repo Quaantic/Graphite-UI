@@ -66,8 +66,8 @@ local function makeSettingsStore(options, player)
         return scopedFolder(scope) .. identifier .. ".json"
     end
     local catalogLimit = 2097152
-    local function readCatalog(mode)
-        local path = scopedFolder(mode) .. "Configs/" .. identifier .. ".json"
+    local function readCatalog(mode, kind)
+        local path = scopedFolder(mode) .. (kind == "Themes" and "Themes/" or "Configs/") .. identifier .. ".json"
         local primary, _, corrupt = read(path, catalogLimit)
         if primary and type(primary.entries) == "table" then return primary, path end
         local backup, _, backupCorrupt = read(path .. ".bak", catalogLimit)
@@ -83,18 +83,18 @@ local function makeSettingsStore(options, player)
         if data and type(data.names) == "table" then return data end
         return {version = 1, names = {}}
     end
-    local function loadConfig(mode, name)
+    local function loadConfig(mode, name, kind)
         local _, key = configLabel(name)
         if not key then return nil end
-        local catalog = readCatalog(mode)
+        local catalog = readCatalog(mode, kind)
         local entry = catalog and catalog.entries[key]
         if type(entry) == "table" and type(entry.profile) == "table" and entry.profile.version == 1 then
             return entry.profile, configLabel(entry.name)
         end
         return nil
     end
-    local function listConfigs(mode)
-        local catalog = readCatalog(mode)
+    local function listConfigs(mode, kind)
+        local catalog = readCatalog(mode, kind)
         if not catalog then return nil end
         local names = {}
         for _, entry in pairs(catalog.entries) do
@@ -104,10 +104,10 @@ local function makeSettingsStore(options, player)
         table.sort(names, function(left, right) return string.lower(left) < string.lower(right) end)
         return names
     end
-    local function saveConfig(mode, rawName, data, overwrite)
+    local function saveConfig(mode, rawName, data, overwrite, kind)
         local name, key = configLabel(rawName)
         if not name then return nil, "Enter a config name up to 48 characters." end
-        local catalog, path = readCatalog(mode)
+        local catalog, path = readCatalog(mode, kind)
         if not catalog then return nil, "Could not read the config list." end
         local current = catalog.entries[key]
         if current and not overwrite then return nil, "A config with that name already exists." end
@@ -132,6 +132,9 @@ local function makeSettingsStore(options, player)
         ListConfigs = listConfigs,
         LoadConfig = loadConfig,
         SaveConfig = saveConfig,
+        ListThemes = function(mode) return listConfigs(mode, "Themes") end,
+        LoadTheme = function(mode, name) return loadConfig(mode, name, "Themes") end,
+        SaveTheme = function(mode, name, profile, overwrite) return saveConfig(mode, name, profile, overwrite, "Themes") end,
         GetAutoload = function(mode)
             return configLabel(readAutoload().names[mode])
         end,

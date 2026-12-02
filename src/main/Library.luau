@@ -120,6 +120,79 @@ local function addConfigControls(window, settingsTab)
     refresh(true)
 end
 
+local function addThemeControls(window, themes)
+    local section = themes:AddSection("Custom themes", {Collapsible = false})
+    local store = window.settingsStore
+    if not store then section:Label("Named themes require local file storage."); return end
+    local selected = ""
+    local nameField = section:Input("Theme name", "", function() end)
+    local picker = section:Dropdown("Saved theme", {}, "", function(value) selected = value end, {AllowEmpty = true, Placeholder = "Select a theme"})
+    local function report(kind, message)
+        window:Notify({Kind = kind, Title = "Custom themes", Text = message})
+    end
+    local function refresh()
+        local names = store.ListThemes(window.settingsScope)
+        if not names then report("Error", "Could not read saved themes."); return end
+        if not table.find(names, selected) then selected = "" end
+        picker.SetOptions(names, selected)
+    end
+    local function capture()
+        local ui = window:SnapshotSettings().ui
+        local appearance = {}
+        for _, key in ipairs({"palette", "accent", "surface", "pattern", "glass", "patternMotion", "backgroundIntensity", "font", "compactText", "radius"}) do
+            appearance[key] = ui[key]
+        end
+        return {version = 1, ui = appearance}
+    end
+    local function save(name, overwrite)
+        local saved, reason = store.SaveTheme(window.settingsScope, name, capture(), overwrite)
+        if not saved then report("Warning", reason or "Could not save theme."); return end
+        selected = saved
+        refresh()
+        report("Success", "Saved " .. saved .. ".")
+    end
+    section:Button("Save current theme", "Save", function() save(nameField.GetDraft(), false) end)
+    section:Button("Load selected theme", "Load", function()
+        if selected == "" then report("Warning", "Select a theme first."); return end
+        local profile = store.LoadTheme(window.settingsScope, selected)
+        local ui = profile and profile.ui
+        if type(ui) ~= "table" then report("Error", "Theme unavailable."); return end
+        if type(ui.palette) ~= "string" or not window:SetPalette(ui.palette) then
+            window.paletteName, window.surfaceTint = nil, nil
+            setPalette(window, window.settingsBaseTheme)
+            window.surfacePicker.Set(window.style.theme.background)
+            window.themeSelector.Set("Graphite", true)
+        end
+        local tint, accent = configColor(ui.surface), configColor(ui.accent)
+        if tint then window:SetSurfaceColor(tint) end
+        if accent then window:SetAccentColor(accent) end
+        if type(ui.pattern) == "string" then window:SetPattern(ui.pattern) end
+        if configNumber(ui.backgroundIntensity) then window:SetBackgroundIntensity(ui.backgroundIntensity) end
+        if configNumber(ui.glass) then window:SetGlassStrength(ui.glass) end
+        if type(ui.patternMotion) == "boolean" then window:SetPatternMotion(ui.patternMotion) end
+        if type(ui.compactText) == "boolean" then window:SetCompactText(ui.compactText) end
+        if type(ui.font) == "string" then window:SetFont(ui.font) end
+        if configNumber(ui.radius) then window:SetCornerRadius(ui.radius) end
+        window.syncSettingControls()
+        window:QueueSave()
+        report("Success", "Loaded " .. selected .. ".")
+    end)
+    section:Button("Overwrite selected theme", "Overwrite", function()
+        if selected == "" then report("Warning", "Select a theme first."); return end
+        local target, scope = selected, window.settingsScope
+        window:OpenList("Overwrite " .. target .. "?", {
+            {title = "Cancel", action = function() window:CloseModal() end},
+            {title = "Overwrite theme", action = function()
+                window:CloseModal()
+                if scope == window.settingsScope then save(target, true) end
+            end},
+        })
+    end)
+    section:Button("Refresh themes", "Refresh", refresh)
+    refresh()
+    window.refreshThemes = refresh
+end
+
 function Library:CreateWindow(options: WindowOptions?)
     local settings = options or {}
     local parent = settings.Parent
@@ -197,7 +270,7 @@ function Library:CreateWindow(options: WindowOptions?)
     local noticeSelector = display:Dropdown("Notification position", {
         "TopLeft", "TopCenter", "TopRight", "BottomLeft", "BottomCenter", "BottomRight",
     }, window.notificationPosition, function(value) window:SetNotificationPosition(value) end)
-    local colors = settingsTab:AddSection("Appearance")
+    local colors = (settings.AppearanceInThemes and themes or settingsTab):AddSection("Appearance")
     window.compactTextToggle = colors:Toggle("Compact text", window.style.compactText, function(value)
         window:SetCompactText(value)
     end, {Description = "Reduces the space around short text and keeps wrapped text readable."})
@@ -207,6 +280,10 @@ function Library:CreateWindow(options: WindowOptions?)
     local radiusSlider = colors:Slider("Corner radius", 0, 24, 1, window.style.cornerRadius, function(value) window:SetCornerRadius(value) end)
     window.accentPicker = colors:ColorPicker("Accent color",window.style.theme.accent,function(color) window:SetAccentColor(color) end)
     window.surfacePicker = colors:ColorPicker("Surface tint",window.style.theme.background,function(color) window:SetSurfaceColor(color) end)
+    if type(settings.DefaultTheme) == "string" and themePresets[settings.DefaultTheme] then
+        window:SetTheme(settings.DefaultTheme)
+        if settings.Theme and typeof(settings.Theme.accent) == "Color3" then window:SetAccentColor(settings.Theme.accent) end
+    end
     window.launcherToggle = launcherToggle
     window.descriptionsToggle = descriptionsToggle
     window.navigationToggle = navigationToggle
@@ -234,9 +311,11 @@ function Library:CreateWindow(options: WindowOptions?)
         end
         window.scopeSelector = storage:Dropdown("Save scope", {"Per account", "For all accounts"}, window.settingsScope, function(scope)
             window:SetSettingsScope(scope)
+            if window.refreshThemes then window.refreshThemes() end
         end)
         window.settingsStatus = storage:Label("Changes save automatically.")
         addConfigControls(window, settingsTab)
+        if settings.CustomThemes then addThemeControls(window, themes) end
         local autoload = window.settingsStore.GetAutoload(window.settingsScope)
         local profile = autoload and window.settingsStore.LoadConfig(window.settingsScope, autoload)
         if profile then
@@ -254,6 +333,7 @@ function Library:CreateWindow(options: WindowOptions?)
             end
         end
     else
+        if settings.CustomThemes then addThemeControls(window, themes) end
         storage:Label(settings.SaveSettings == false and "Automatic saving is disabled for this window." or "Automatic saving requires file storage in this environment.")
     end
     window:SetOpen(settings.OpenOnLoad ~= false and not window.autoHide)

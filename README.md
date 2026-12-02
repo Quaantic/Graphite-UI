@@ -278,3 +278,7 @@ Existing callers that omit `Providers` keep their existing Get Key/Discord callb
 The Player card includes user ID, input device, executor/runtime label and opening time. The label is optional (`Executor = "Preview runtime"`); otherwise the UI tries locally available name getters and falls back to Unknown or Roblox Studio. It is informational only, not stored, transmitted, or used for authorization.
 
 Changelog accepts an ordered array of releases, each with Version, optional Date and Changes. A divider appears between versions by default; set ChangelogSeparators = false to hide dividers. Entries wrap and the vertical canvas grows automatically. See [the Key System guide](docs/KeySystem.md) for a full example, callbacks and lifecycle.
+
+### Optional appearance workspace
+
+Set `AppearanceInThemes = true`, `CustomThemes = true` and optionally `DefaultTheme = "Amethyst"` in `CreateWindow`. Named themes use their own per-account/shared catalog and only load appearance fields; session settings, saved component values and gameplay callbacks are not loaded by a custom theme. All built-in presets and background choices remain available.

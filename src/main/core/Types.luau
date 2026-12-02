@@ -23,6 +23,9 @@ type WindowOptions = {
     OpenOnLoad: boolean?,
     ToggleKeys: {Enum.KeyCode}?,
     Theme: {[string]: Color3}?,
+    DefaultTheme: string?,
+    AppearanceInThemes: boolean?,
+    CustomThemes: boolean?,
     TextColors: {
         Primary: Color3?, Muted: Color3?, Heading: Color3?, Section: Color3?,
         Navigation: Color3?, NavigationActive: Color3?, Button: Color3?,
