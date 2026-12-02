@@ -64,3 +64,5 @@ The Player panel detects the runtime label locally if supported; it never collec
 ## Maintenance
 
 Edit src/key/components/PlayerAndChangelog.luau for player/changelog rendering, src/key/KeySystem.luau for the key modal, and src/examples/KeyTest.luau for the demonstration. Run python build.py and python build.py --check.
+
+`ShowUpdateLog(releases, options)` and `ShowUpdating(options)` support the same `Logo`, `Theme`, `Accent`, `CornerRadius` and `Animations` presentation settings. Both return a cleanup function; no validation or authorization behavior is changed.
