@@ -98,7 +98,8 @@ end
 
 function Window:SetUIScale(value: number)
     if self.destroyed then return end
-    self.uiScale = bounded(value, 1, 0.25, 1)
+    self.uiScale = bounded(value, self.defaultUIScale or UI_SCALE_DEFAULT, UI_SCALE_MIN, UI_SCALE_MAX)
+    if self.scaleSlider then self.scaleSlider.Set(uiScaleToSlider(self.uiScale), true) end
     self:QueueSave()
     if self.isOpen then animate(self.openScale, 0, {Scale = self.uiScale}) end
     self:FitWindow()
@@ -106,7 +107,7 @@ end
 
 function Window:ResetSize()
     self.manualOrigin = nil
-    self:SetUIScale(1)
+    self:SetUIScale(self.defaultUIScale or UI_SCALE_DEFAULT)
     self:SetSize(self.initialSize)
 end
 
@@ -278,6 +279,7 @@ function Window:Destroy(immediate: boolean?)
     if self.closing then return end
     self.closing = true
     self.isOpen = false
+    syncPatternMotion(self)
     self.openToken = (self.openToken or 0) + 1
     self:ReleasePointer()
     self:HideTooltip()
@@ -291,6 +293,7 @@ end
 function Window:SetOpen(visible: boolean)
     if self.destroyed or self.closing or self.isOpen == visible then return end
     self.isOpen = visible
+    syncPatternMotion(self)
     self.openToken = (self.openToken or 0) + 1
     local token = self.openToken
     if visible then
@@ -302,6 +305,7 @@ function Window:SetOpen(visible: boolean)
         end
         self.shell.Visible = true
         self:FitWindow()
+        syncPatternMotion(self)
         if self.active then self:ScheduleTabScroll(self.active) end
         self:AnimatePresentation(true)
     else

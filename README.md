@@ -143,7 +143,7 @@ Every window includes docked **Themes** and **Settings** tabs. Adding a tab name
 - Adjustable glass strength reveals patterns through cards and controls. Solid stays opaque.
 - Custom accent and surface colors live in Settings / Appearance. Background motion can be disabled independently.
 - Matching color palettes remain available through `SetPalette(name)` (Graphite, Obsidian, Midnight, Amethyst, Neon Rain, Neo Tokyo, Matrix).
-- Settings / UI: scale from 0.25 to 1, restore size, change toggle bind, animation speed, animation toggle, and confirmed unload (Kill Hub).
+- Settings / UI: normalized size slider from 0 to 1 (actual scale 0.25 to 0.95), default actual scale 0.90, restore size, change toggle bind, animation speed, animation toggle, and confirmed unload (Kill Hub).
 - Mouse and touch dragging, responsive navigation, and a circular reopen launcher. Small touch-only devices start at 0.5 scale when needed; extreme scaling may reduce readability and touch target size.
 
 ```lua
@@ -158,7 +158,9 @@ window:SetAnimationSpeed(1.25)
 window:SetToggleKey(Enum.KeyCode.RightShift)
 ```
 
-The native GUI patterns approximate the supplied CSS effects without a browser runtime. Their animation pauses while the window is hidden or animations are disabled.
+The native GUI patterns approximate the supplied CSS effects without a browser runtime. Animated backgrounds disconnect their Heartbeat driver while the window is hidden, disabled, outside the viewport, unfocused, or background motion/animations are disabled. They keep the last rendered frame and resume when visible and enabled again. Decorative background updates are capped at roughly 30 FPS; control animation speed is unchanged. Static patterns have no Heartbeat driver.
+
+`window:SetUIScale(value)` still accepts actual scale, now clamped to 0.25–0.95. The Settings slider maps 0–1 linearly to that interval (default 0.90 actual ≈ 0.93 on the slider). Restore size uses the initial desktop scale 0.90 or the existing small-mobile fallback 0.50. Saved actual scales are preserved within the new bounds; values above 0.95 are clamped.
 
 ## Notifications and navigation
 

@@ -5,7 +5,7 @@
 - Toggle via title, empty row area and thumb. Test the separate help button.
 - Repeat the same alert three times and verify x3 and refreshed expiration.
 - Drag window by top title, resize, drag near viewport edges.
-- Settings: change size to 0.25, 0.5, 0.75 and 1; restore; capture a new keyboard bind, then cancel a capture with Escape.
+- Settings: change normalized size to 0, 0.5 and 1 (actual 0.25, 0.60, 0.95); restore (desktop actual 0.90); capture a new keyboard bind, then cancel a capture with Escape.
 - On portrait and landscape mobile test viewport fitting, horizontal tab scrolling, vertical page scrolling, touch slider, dropdown and priority drag, and reopening using the round icon.
 - Priority: drag the right grip; verify rank and order update on drop without an Apply button.
 - Apply every theme and pattern, change accent and tint, toggle background motion, hide and reopen; look for lag or stale colors.
@@ -26,3 +26,9 @@ These are manual checks, not assertions that they have passed.
 - Test small/mobile viewports. Side cards are intentionally hidden by the original compact mode.
 
 The source split preserves the uploaded MainLib code exactly apart from generated header/newline normalization. Luau compilation and live GUI rendering require a Roblox/Luau environment; freshness alone is not a runtime test.
+
+## Theme idle and scale regression checks
+
+- Select Neon Rain, Matrix, Aurora and Pulse Grid. Inspect window.patternConnection: it must be nil while minimized, ScreenGui.Enabled=false, fully offscreen, unfocused, background intensity zero, animations off or pattern motion off; it should reconnect on reopening/reenabling with focus. Verify static Grid/Dot Grid/Carbon/Solid never subscribe. Test rapid switching, resize, and destroy while hidden.
+- In MainPreview use Window / Pattern pause / resume and check the callback output. Profile idle CPU in the Roblox client; no measured savings are claimed until tested.
+- New desktop window: actual scale 0.90. Small touch-only screen: retain 0.50 fallback. Settings slider endpoints 0/1 map to actual 0.25/0.95; restore uses the initial scale. SetUIScale(0) and SetUIScale(1) clamp. Existing stored scale 1 clamps to 0.95; valid stored scales are unchanged. Confirm normal resize, maximize, drag and reopen.

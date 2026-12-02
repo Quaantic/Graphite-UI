@@ -74,6 +74,15 @@ type ControlOptions = { Description: string?, Variant: string?, SaveKey: string?
 type SectionOptions = { Collapsible: boolean?, Collapsed: boolean? }
 type ListEntry = { title: string, action: Action, subtitle: string?, glyph: string? }
 
+-- Public SetUIScale uses actual scale; the settings slider uses a normalized range.
+local UI_SCALE_MIN, UI_SCALE_DEFAULT, UI_SCALE_MAX = 0.25, 0.90, 0.95
+local function sliderToUIScale(value: number): number
+    return UI_SCALE_MIN + bounded(value, 0.93, 0, 1) * (UI_SCALE_MAX - UI_SCALE_MIN)
+end
+local function uiScaleToSlider(value: number): number
+    return math.clamp((value - UI_SCALE_MIN) / (UI_SCALE_MAX - UI_SCALE_MIN), 0, 1)
+end
+
 local Window = {}
 Window.__index = Window
 local Tab = {}

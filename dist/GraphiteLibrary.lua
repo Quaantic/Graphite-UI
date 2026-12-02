@@ -611,6 +611,15 @@ type ControlOptions = { Description: string?, Variant: string?, SaveKey: string?
 type SectionOptions = { Collapsible: boolean?, Collapsed: boolean? }
 type ListEntry = { title: string, action: Action, subtitle: string?, glyph: string? }
 
+-- Public SetUIScale uses actual scale; the settings slider uses a normalized range.
+local UI_SCALE_MIN, UI_SCALE_DEFAULT, UI_SCALE_MAX = 0.25, 0.90, 0.95
+local function sliderToUIScale(value: number): number
+    return UI_SCALE_MIN + bounded(value, 0.93, 0, 1) * (UI_SCALE_MAX - UI_SCALE_MIN)
+end
+local function uiScaleToSlider(value: number): number
+    return math.clamp((value - UI_SCALE_MIN) / (UI_SCALE_MAX - UI_SCALE_MIN), 0, 1)
+end
+
 local Window = {}
 Window.__index = Window
 local Tab = {}
@@ -767,8 +776,15 @@ local function ambientMotion(content, name)
     end
 end
 
-local function stopPattern(owner)
+local function syncPatternMotion(owner)
+    if owner.syncPatternMotion then owner.syncPatternMotion() end
+end
+local function pausePattern(owner)
     if owner.patternConnection then owner.patternConnection:Disconnect(); owner.patternConnection = nil end
+end
+local function stopPattern(owner)
+    pausePattern(owner)
+    owner.syncPatternMotion = nil
     if owner.patternResize then
         for _, connection in ipairs(owner.patternResize) do connection:Disconnect() end
         owner.patternResize = nil
@@ -922,11 +938,50 @@ local function installPattern(owner, name)
         resizeConnections[1] = owner.shell:GetPropertyChangedSignal("Size"):Connect(queueRebuild)
     end
     if name ~= "Grid" and name ~= "Dot Grid" and name ~= "Carbon" then
-        owner.patternConnection = RunService.Heartbeat:Connect(function(dt)
-            if owner.destroyed or not owner.isOpen or not root.Visible or not owner.style.animations or owner.patternMotion == false then return end
-            time += math.min(dt, 0.05)
-            if update then update(time) end
-        end)
+        -- Visibility changes drive the connection lifetime: no background Heartbeat
+        -- subscription while minimized, disabled, outside the viewport or unfocused.
+        local elapsed = 0
+        local function shouldAnimate()
+            if owner.destroyed or owner.closing or not owner.isOpen or owner.windowFocused == false
+                or not owner.style.animations or owner.patternMotion == false
+                or not owner.gui.Enabled or not owner.gui:IsDescendantOf(game)
+                or not owner.viewport.Visible or not owner.shell.Visible or not root.Visible then
+                return false
+            end
+            local p, s = root.AbsolutePosition, root.AbsoluteSize
+            local v, vs = owner.viewport.AbsolutePosition, owner.viewport.AbsoluteSize
+            return s.X > 0 and s.Y > 0 and vs.X > 0 and vs.Y > 0
+                and p.X < v.X + vs.X and p.X + s.X > v.X
+                and p.Y < v.Y + vs.Y and p.Y + s.Y > v.Y
+        end
+        local function sync()
+            if owner.patternResize ~= resizeConnections then return end
+            if not shouldAnimate() then
+                pausePattern(owner)
+                elapsed = 0
+            elseif not owner.patternConnection then
+                owner.patternConnection = RunService.Heartbeat:Connect(function(dt)
+                    -- Update decorative backgrounds at roughly 30 FPS; UI controls
+                    -- retain their independent full-rate motion driver.
+                    elapsed += math.min(dt, 0.05)
+                    if elapsed < 1 / 30 then return end
+                    time += elapsed
+                    elapsed = 0
+                    if update then update(time) end
+                end)
+            end
+        end
+        owner.syncPatternMotion = sync
+        for _, object in ipairs({root, owner.shell, owner.viewport}) do
+            table.insert(resizeConnections, object:GetPropertyChangedSignal("Visible"):Connect(sync))
+        end
+        for _, object in ipairs({root, owner.viewport}) do
+            table.insert(resizeConnections, object:GetPropertyChangedSignal("AbsolutePosition"):Connect(sync))
+            table.insert(resizeConnections, object:GetPropertyChangedSignal("AbsoluteSize"):Connect(sync))
+        end
+        table.insert(resizeConnections, owner.gui:GetPropertyChangedSignal("Enabled"):Connect(sync))
+        table.insert(resizeConnections, owner.gui.AncestryChanged:Connect(sync))
+        sync()
     end
     return true
 end
@@ -1285,7 +1340,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         maxSize = settings.MaxSize or Vector2.new(1280, 900),
         resizable = settings.Resizable ~= false,
         maximized = false, navigationHidden = false, descriptionsVisible = false,
-        uiScale = 1, launcherEnabled = settings.ShowLauncher ~= false, autoHide = settings.AutoHide == true,
+        uiScale = UI_SCALE_DEFAULT, windowFocused = true, launcherEnabled = settings.ShowLauncher ~= false, autoHide = settings.AutoHide == true,
         mobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled, toggleKeys = toggleKeys,
     }, Window)
     local existing = parent:FindFirstChild(guiName)
@@ -1297,6 +1352,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     windowStyles[self.gui] = style
     local camera = workspace.CurrentCamera
     if self.mobile and camera and math.min(camera.ViewportSize.X,camera.ViewportSize.Y) < 480 then self.uiScale = 0.5 end
+    self.defaultUIScale = self.uiScale
     self.preferredSize = self.initialSize
     self.viewport = frame(self.gui, palette.background, {
         Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
@@ -1856,9 +1912,15 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         if not UserInputService:GetFocusedTextBox() then self:SetOpen(not self.isOpen) end
     end))
     table.insert(self.connections, UserInputService.WindowFocusReleased:Connect(function()
+        self.windowFocused = false
+        syncPatternMotion(self)
         self:HideTooltip()
         table.clear(pressedKeys)
         self:ReleasePointer()
+    end))
+    table.insert(self.connections, UserInputService.WindowFocused:Connect(function()
+        self.windowFocused = true
+        syncPatternMotion(self)
     end))
     if UserInputService.TouchEnabled then
         table.insert(self.connections, UserInputService.TouchTap:Connect(function(positions, processed)
@@ -1996,7 +2058,8 @@ end
 
 function Window:SetUIScale(value: number)
     if self.destroyed then return end
-    self.uiScale = bounded(value, 1, 0.25, 1)
+    self.uiScale = bounded(value, self.defaultUIScale or UI_SCALE_DEFAULT, UI_SCALE_MIN, UI_SCALE_MAX)
+    if self.scaleSlider then self.scaleSlider.Set(uiScaleToSlider(self.uiScale), true) end
     self:QueueSave()
     if self.isOpen then animate(self.openScale, 0, {Scale = self.uiScale}) end
     self:FitWindow()
@@ -2004,7 +2067,7 @@ end
 
 function Window:ResetSize()
     self.manualOrigin = nil
-    self:SetUIScale(1)
+    self:SetUIScale(self.defaultUIScale or UI_SCALE_DEFAULT)
     self:SetSize(self.initialSize)
 end
 
@@ -2176,6 +2239,7 @@ function Window:Destroy(immediate: boolean?)
     if self.closing then return end
     self.closing = true
     self.isOpen = false
+    syncPatternMotion(self)
     self.openToken = (self.openToken or 0) + 1
     self:ReleasePointer()
     self:HideTooltip()
@@ -2189,6 +2253,7 @@ end
 function Window:SetOpen(visible: boolean)
     if self.destroyed or self.closing or self.isOpen == visible then return end
     self.isOpen = visible
+    syncPatternMotion(self)
     self.openToken = (self.openToken or 0) + 1
     local token = self.openToken
     if visible then
@@ -2200,6 +2265,7 @@ function Window:SetOpen(visible: boolean)
         end
         self.shell.Visible = true
         self:FitWindow()
+        syncPatternMotion(self)
         if self.active then self:ScheduleTabScroll(self.active) end
         self:AnimatePresentation(true)
     else
@@ -2375,6 +2441,7 @@ end
 
 function Window:SetAnimations(enabled: boolean)
     self.style.animations = enabled == true
+    syncPatternMotion(self)
     self:QueueSave()
 end
 
@@ -2456,6 +2523,7 @@ function Window:SetBackgroundIntensity(value: number)
     self.backgroundIntensity = current
     animate(self.patternShade, 0, {BackgroundTransparency = current})
     self.patternRoot.Visible = self.patternName ~= "Solid" and current > 0
+    syncPatternMotion(self)
     if wasVisible ~= self.patternRoot.Visible then
         self:SetGlassStrength(self.glassStrength)
     else
@@ -2495,6 +2563,7 @@ end
 
 function Window:SetPatternMotion(enabled: boolean)
     self.patternMotion = enabled == true
+    syncPatternMotion(self)
     self:QueueSave()
 end
 
@@ -4478,8 +4547,10 @@ function Library:CreateWindow(options: WindowOptions?)
     glass:Label("Glass strength controls how much of the background shows through cards and controls.")
     local settingsTab = window:AddTab("Settings", "settings", {Dock=true})
     local ui = settingsTab:AddSection("UI", {Collapsible=false})
-    local scaleSlider = ui:Slider("UI size",0.25,1,0.05,window.uiScale,function(value) window:SetUIScale(value) end)
-    ui:Button("Restore size","Restore",function() window:ResetSize(); scaleSlider.Set(1) end)
+    local scaleSlider = ui:Slider("UI size",0,1,0.01,uiScaleToSlider(window.uiScale),function(value) window:SetUIScale(sliderToUIScale(value)) end,
+        {Description = "Normalized 0–1; actual scale 0.25–0.95."})
+    window.scaleSlider = scaleSlider
+    ui:Button("Restore size","Restore",function() window:ResetSize() end)
     local bindButton
     bindButton = ui:Button("Change bind", window.toggleKeys[1] and window.toggleKeys[1].Name or "Set key",function()
         if not UserInputService.KeyboardEnabled then
@@ -4548,7 +4619,7 @@ function Library:CreateWindow(options: WindowOptions?)
             animationToggle.Set(window.style.animations, true)
             motionToggle.Set(window.patternMotion ~= false, true)
             speedSlider.Set(window.style.animationSpeed, true)
-            scaleSlider.Set(window.uiScale, true)
+            scaleSlider.Set(uiScaleToSlider(window.uiScale), true)
             glassSlider.Set(window.glassStrength * 100, true)
             bindButton.Text = window.toggleKeys[1].Name
         end

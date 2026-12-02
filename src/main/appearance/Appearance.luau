@@ -29,6 +29,7 @@ end
 
 function Window:SetAnimations(enabled: boolean)
     self.style.animations = enabled == true
+    syncPatternMotion(self)
     self:QueueSave()
 end
 
@@ -110,6 +111,7 @@ function Window:SetBackgroundIntensity(value: number)
     self.backgroundIntensity = current
     animate(self.patternShade, 0, {BackgroundTransparency = current})
     self.patternRoot.Visible = self.patternName ~= "Solid" and current > 0
+    syncPatternMotion(self)
     if wasVisible ~= self.patternRoot.Visible then
         self:SetGlassStrength(self.glassStrength)
     else
@@ -149,6 +151,7 @@ end
 
 function Window:SetPatternMotion(enabled: boolean)
     self.patternMotion = enabled == true
+    syncPatternMotion(self)
     self:QueueSave()
 end
 

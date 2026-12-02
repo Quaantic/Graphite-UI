@@ -187,7 +187,24 @@ nm:Dropdown("SetNotificationPosition()", {"TopLeft", "TopCenter", "TopRight", "B
 end)
 
 local layout = tabs.Window:AddSection("Window methods")
-layout:Slider("SetUIScale()", 0.25, 1, 0.05, 1, function(value) window:SetUIScale(value) end)
+layout:Slider("SetUIScale()", 0, 1, 0.01, 0.90, function(value) window:SetUIScale(value); report("Actual UI scale", window.uiScale) end,
+    {Description = "Direct API test: clamps actual scale to 0.25–0.95. Settings UI uses normalized 0–1."})
+layout:Button("SetUIScale(1) / Clamp", "Test", function() window:SetUIScale(1); report("Expected 0.95", window.uiScale) end)
+layout:Button("SetUIScale(0) / Clamp", "Test", function() window:SetUIScale(0); report("Expected 0.25", window.uiScale) end)
+layout:Button("Pattern pause / resume", "Test", function()
+    window:SetPattern("Neon Rain")
+    window:SetAnimations(true)
+    window:SetPatternMotion(true)
+    window:SetOpen(false)
+    report("Hidden pattern Heartbeat", window.patternConnection == nil and "Disconnected" or "Unexpected connection")
+    task.delay(2, function()
+        if window.destroyed then return end
+        window:SetOpen(true)
+        task.delay(0.4, function()
+            if not window.destroyed then report("Visible pattern Heartbeat", window.patternConnection ~= nil and "Connected" or "Paused (check focus/visibility)") end
+        end)
+    end)
+end)
 layout:Button("SetSize()", "Test", function() window:SetSize(Vector2.new(850, 530)) end)
 layout:Button("ResetSize()", "Test", function() window:ResetSize() end)
 layout:Toggle("SetMaximized()", false, function(value) window:SetMaximized(value) end)

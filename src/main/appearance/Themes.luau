@@ -147,8 +147,15 @@ local function ambientMotion(content, name)
     end
 end
 
-local function stopPattern(owner)
+local function syncPatternMotion(owner)
+    if owner.syncPatternMotion then owner.syncPatternMotion() end
+end
+local function pausePattern(owner)
     if owner.patternConnection then owner.patternConnection:Disconnect(); owner.patternConnection = nil end
+end
+local function stopPattern(owner)
+    pausePattern(owner)
+    owner.syncPatternMotion = nil
     if owner.patternResize then
         for _, connection in ipairs(owner.patternResize) do connection:Disconnect() end
         owner.patternResize = nil
@@ -302,11 +309,50 @@ local function installPattern(owner, name)
         resizeConnections[1] = owner.shell:GetPropertyChangedSignal("Size"):Connect(queueRebuild)
     end
     if name ~= "Grid" and name ~= "Dot Grid" and name ~= "Carbon" then
-        owner.patternConnection = RunService.Heartbeat:Connect(function(dt)
-            if owner.destroyed or not owner.isOpen or not root.Visible or not owner.style.animations or owner.patternMotion == false then return end
-            time += math.min(dt, 0.05)
-            if update then update(time) end
-        end)
+        -- Visibility changes drive the connection lifetime: no background Heartbeat
+        -- subscription while minimized, disabled, outside the viewport or unfocused.
+        local elapsed = 0
+        local function shouldAnimate()
+            if owner.destroyed or owner.closing or not owner.isOpen or owner.windowFocused == false
+                or not owner.style.animations or owner.patternMotion == false
+                or not owner.gui.Enabled or not owner.gui:IsDescendantOf(game)
+                or not owner.viewport.Visible or not owner.shell.Visible or not root.Visible then
+                return false
+            end
+            local p, s = root.AbsolutePosition, root.AbsoluteSize
+            local v, vs = owner.viewport.AbsolutePosition, owner.viewport.AbsoluteSize
+            return s.X > 0 and s.Y > 0 and vs.X > 0 and vs.Y > 0
+                and p.X < v.X + vs.X and p.X + s.X > v.X
+                and p.Y < v.Y + vs.Y and p.Y + s.Y > v.Y
+        end
+        local function sync()
+            if owner.patternResize ~= resizeConnections then return end
+            if not shouldAnimate() then
+                pausePattern(owner)
+                elapsed = 0
+            elseif not owner.patternConnection then
+                owner.patternConnection = RunService.Heartbeat:Connect(function(dt)
+                    -- Update decorative backgrounds at roughly 30 FPS; UI controls
+                    -- retain their independent full-rate motion driver.
+                    elapsed += math.min(dt, 0.05)
+                    if elapsed < 1 / 30 then return end
+                    time += elapsed
+                    elapsed = 0
+                    if update then update(time) end
+                end)
+            end
+        end
+        owner.syncPatternMotion = sync
+        for _, object in ipairs({root, owner.shell, owner.viewport}) do
+            table.insert(resizeConnections, object:GetPropertyChangedSignal("Visible"):Connect(sync))
+        end
+        for _, object in ipairs({root, owner.viewport}) do
+            table.insert(resizeConnections, object:GetPropertyChangedSignal("AbsolutePosition"):Connect(sync))
+            table.insert(resizeConnections, object:GetPropertyChangedSignal("AbsoluteSize"):Connect(sync))
+        end
+        table.insert(resizeConnections, owner.gui:GetPropertyChangedSignal("Enabled"):Connect(sync))
+        table.insert(resizeConnections, owner.gui.AncestryChanged:Connect(sync))
+        sync()
     end
     return true
 end

@@ -113,7 +113,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         maxSize = settings.MaxSize or Vector2.new(1280, 900),
         resizable = settings.Resizable ~= false,
         maximized = false, navigationHidden = false, descriptionsVisible = false,
-        uiScale = 1, launcherEnabled = settings.ShowLauncher ~= false, autoHide = settings.AutoHide == true,
+        uiScale = UI_SCALE_DEFAULT, windowFocused = true, launcherEnabled = settings.ShowLauncher ~= false, autoHide = settings.AutoHide == true,
         mobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled, toggleKeys = toggleKeys,
     }, Window)
     local existing = parent:FindFirstChild(guiName)
@@ -125,6 +125,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     windowStyles[self.gui] = style
     local camera = workspace.CurrentCamera
     if self.mobile and camera and math.min(camera.ViewportSize.X,camera.ViewportSize.Y) < 480 then self.uiScale = 0.5 end
+    self.defaultUIScale = self.uiScale
     self.preferredSize = self.initialSize
     self.viewport = frame(self.gui, palette.background, {
         Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
@@ -684,9 +685,15 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
         if not UserInputService:GetFocusedTextBox() then self:SetOpen(not self.isOpen) end
     end))
     table.insert(self.connections, UserInputService.WindowFocusReleased:Connect(function()
+        self.windowFocused = false
+        syncPatternMotion(self)
         self:HideTooltip()
         table.clear(pressedKeys)
         self:ReleasePointer()
+    end))
+    table.insert(self.connections, UserInputService.WindowFocused:Connect(function()
+        self.windowFocused = true
+        syncPatternMotion(self)
     end))
     if UserInputService.TouchEnabled then
         table.insert(self.connections, UserInputService.TouchTap:Connect(function(positions, processed)

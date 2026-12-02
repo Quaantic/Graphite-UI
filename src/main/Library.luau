@@ -156,8 +156,10 @@ function Library:CreateWindow(options: WindowOptions?)
     glass:Label("Glass strength controls how much of the background shows through cards and controls.")
     local settingsTab = window:AddTab("Settings", "settings", {Dock=true})
     local ui = settingsTab:AddSection("UI", {Collapsible=false})
-    local scaleSlider = ui:Slider("UI size",0.25,1,0.05,window.uiScale,function(value) window:SetUIScale(value) end)
-    ui:Button("Restore size","Restore",function() window:ResetSize(); scaleSlider.Set(1) end)
+    local scaleSlider = ui:Slider("UI size",0,1,0.01,uiScaleToSlider(window.uiScale),function(value) window:SetUIScale(sliderToUIScale(value)) end,
+        {Description = "Normalized 0–1; actual scale 0.25–0.95."})
+    window.scaleSlider = scaleSlider
+    ui:Button("Restore size","Restore",function() window:ResetSize() end)
     local bindButton
     bindButton = ui:Button("Change bind", window.toggleKeys[1] and window.toggleKeys[1].Name or "Set key",function()
         if not UserInputService.KeyboardEnabled then
@@ -226,7 +228,7 @@ function Library:CreateWindow(options: WindowOptions?)
             animationToggle.Set(window.style.animations, true)
             motionToggle.Set(window.patternMotion ~= false, true)
             speedSlider.Set(window.style.animationSpeed, true)
-            scaleSlider.Set(window.uiScale, true)
+            scaleSlider.Set(uiScaleToSlider(window.uiScale), true)
             glassSlider.Set(window.glassStrength * 100, true)
             bindButton.Text = window.toggleKeys[1].Name
         end
