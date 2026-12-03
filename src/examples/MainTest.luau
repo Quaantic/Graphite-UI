@@ -29,7 +29,7 @@ for _, spec in ipairs({
     {"Dropdown", symbols.List}, {"MultiDropdown", symbols.Layers}, {"Slider", symbols.Settings},
     {"Input", symbols.File}, {"ColorPicker", symbols.Palette}, {"Priority", symbols.Priority},
     {"Progress", symbols.Chart}, {"Notifications", symbols.Notice}, {"Window", symbols.Monitor},
-    {"Search", symbols.Search}, {"Configuration", symbols.Folder}, {"Icons", symbols.Star},
+    {"Search", symbols.Search}, {"Configuration", symbols.Folder}, {"Icons", symbols.Star}, {"Media", symbols.Layers},
 }) do
     tabs[spec[1]] = window:AddTab(spec[1], spec[2], {Columns = spec[1] == "Overview" and 1 or 2})
 end
@@ -60,7 +60,7 @@ summary:Label("Label / Accent", {Accent = true})
 summary:Label("Label / Custom color", {Color = blue})
 summary:Button("Reset callback count", "Reset", function() events = 0; count.Text = "Callback count: 0"; last.Text = "Last callback: none" end)
 local navigation = tabs.Overview:AddSection("Select / Tabs")
-for _, name in ipairs({"Button", "Toggle", "Dropdown", "MultiDropdown", "Slider", "Input", "ColorPicker", "Priority", "Progress", "Notifications", "Window", "Search", "Configuration", "Icons"}) do
+for _, name in ipairs({"Button", "Toggle", "Dropdown", "MultiDropdown", "Slider", "Input", "ColorPicker", "Priority", "Progress", "Notifications", "Window", "Search", "Configuration", "Icons", "Media"}) do
     navigation:Button("Select / " .. name, "Open", function() window:Select(tabs[name]) end)
 end
 navigation:Button("Select / Themes", "Open", function() window:Select(themes) end)
@@ -274,6 +274,37 @@ icons:Label("All canonical icon names")
 icons:Dropdown("IconNames", library.IconNames, icon, function(value) icon = value; report("IconNames", value) end)
 icons:Button("Notify / Icon", "Test", function() window:Notify({Title = "Icon test", Text = icon, Icon = icon}) end)
 icons:Label("Symbols.Layers = " .. tostring(symbols.Layers))
+local media = tabs.Media:AddSection("Image / ImageGrid")
+local picture = media:Image("Image", "rbxthumb://type=AvatarHeadShot&id=1&w=150&h=150", {Height = 130})
+local samples = {}
+for i = 1, 15 do
+    samples[i] = {Id = "test" .. i, Title = "Image " .. i, Subtitle = "Test item", Image = "rbxthumb://type=AvatarHeadShot&id=" .. i .. "&w=150&h=150"}
+end
+local gallery = media:ImageGrid("ImageGrid / Multiple", samples, function(ids) report("ImageGrid", names(ids)) end, {Multiple = true, PageSize = 6})
+local mediaMethods = tabs.Media:AddSection("Media methods")
+mediaMethods:Button("Image.Set()", "Test", function() picture.Set("rbxthumb://type=AvatarHeadShot&id=2&w=150&h=150") end)
+mediaMethods:Button("Image / Fallback", "Test", function() picture.Set("") end)
+mediaMethods:Button("ImageGrid.Get()", "Test", function() report("ImageGrid.Get", names(gallery.Get())) end)
+mediaMethods:Button("ImageGrid.Set()", "Test", function() gallery.Set({"test1", "test4"}) end)
+mediaMethods:Button("ImageGrid.Clear()", "Test", function() gallery.Clear() end)
+mediaMethods:Toggle("ImageGrid.SetSelectedOnly()", false, function(value) gallery.SetSelectedOnly(value) end)
+mediaMethods:Button("ImageGrid.SetSearch()", "Test", function() gallery.SetSearch("Image 1") end)
+mediaMethods:Button("ImageGrid.SetItems()", "Test", function() gallery.SetItems(samples) end)
+mediaMethods:Button("ImageGrid.SetPage()", "Test", function() gallery.SetSearch(""); gallery.SetPage(2) end)
+local samplePart = Instance.new("Part")
+samplePart.Shape = Enum.PartType.Ball
+samplePart.Size = Vector3.new(4, 4, 4)
+samplePart.Color = orange
+local viewport = mediaMethods:Viewport("Viewport / Static model", samplePart, {Height = 150})
+samplePart:Destroy()
+mediaMethods:Button("Viewport.Clear()", "Test", function() viewport.Clear() end)
+mediaMethods:Button("Viewport.Set()", "Test", function()
+    local part = Instance.new("Part")
+    part.Size = Vector3.new(3, 4, 2)
+    part.Color = blue
+    viewport.Set(part)
+    part:Destroy()
+end)
 window:Select(tabs.Dropdown)
 window:Notify({Kind = "Success", Title = "Graphite test ready", Text = "Select a component tab to test its API."})
 return window

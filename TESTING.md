@@ -32,3 +32,10 @@ The source split preserves the uploaded MainLib code exactly apart from generate
 - Select Neon Rain, Matrix, Aurora and Pulse Grid. Inspect window.patternConnection: it must be nil while minimized, ScreenGui.Enabled=false, fully offscreen, unfocused, background intensity zero, animations off or pattern motion off; it should reconnect on reopening/reenabling with focus. Verify static Grid/Dot Grid/Carbon/Solid never subscribe. Test rapid switching, resize, and destroy while hidden.
 - In MainPreview use Window / Pattern pause / resume and check the callback output. Profile idle CPU in the Roblox client; no measured savings are claimed until tested.
 - New desktop window: actual scale 0.90. Small touch-only screen: retain 0.50 fallback. Settings slider endpoints 0/1 map to actual 0.25/0.95; restore uses the initial scale. SetUIScale(0) and SetUIScale(1) clamp. Existing stored scale 1 clamps to 0.95; valid stored scales are unchanged. Confirm normal resize, maximize, drag and reopen.
+
+## Media components
+
+- Test valid, missing and inaccessible artwork, replace image, filter gallery, pagination, single/multiple selection, selected-only filtering, SetItems and narrow layout.
+- Confirm gallery card count remains bounded by PageSize, with no heartbeat allocated by Media.
+- Test Viewport.Set/Clear with a local primitive/model and confirm no source instance is reparented.
+- Verify the optional VBL visual preview exits before requiring GraphiteLibrary when PlaceId differs from 73956553001240. It is a UI-only example, not a game integration.

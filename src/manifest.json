@@ -19,6 +19,7 @@
     "src/main/components/Slider.luau",
     "src/main/components/ColorPicker.luau",
     "src/main/components/PriorityProgress.luau",
+    "src/main/components/Media.luau",
     "src/main/Library.luau"
   ],
   "key": [
