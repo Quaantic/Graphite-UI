@@ -37,5 +37,4 @@ The source split preserves the uploaded MainLib code exactly apart from generate
 
 - Test valid, missing and inaccessible artwork, replace image, filter gallery, pagination, single/multiple selection, selected-only filtering, SetItems and narrow layout.
 - Confirm gallery card count remains bounded by PageSize, with no heartbeat allocated by Media.
-- Test Viewport.Set/Clear with a local primitive/model and confirm no source instance is reparented.
-- Verify the optional VBL visual preview exits before requiring GraphiteLibrary when PlaceId differs from 73956553001240. It is a UI-only example, not a game integration.
+- Test image tint and per-item tint; verify the color survives pagination and selection changes. Check five or six compact columns on desktop and responsive fewer columns on narrow windows.

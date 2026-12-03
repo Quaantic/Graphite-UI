@@ -294,13 +294,15 @@ picture.Set("rbxassetid://123") -- substitute an accessible image asset ID
 local gallery = section:ImageGrid("Gallery", {
     {Id = "a", Title = "Image A", Image = "rbxthumb://type=AvatarHeadShot&id=1&w=150&h=150"},
     {Id = "b", Title = "Image B", Subtitle = "Example"},
-}, function(ids) print(table.concat(ids, ", ")) end, {Multiple = true, PageSize = 6, Columns = 3})
+}, function(ids) print(table.concat(ids, ", ")) end, {Multiple = true, PageSize = 18, Columns = 6, MinCardWidth = 78, CardHeight = 90})
 gallery.Set({"a"})
 gallery.SetSearch("Image")
 gallery.SetSelectedOnly(false)
+gallery.SetItemColor("a", Color3.fromRGB(255, 160, 80))
+picture.SetColor(Color3.new(1, 1, 1))
 gallery.Clear()
 ```
 
-ImageGrid uses reusable cards and pagination (3–24 entries per page), search, responsive columns, optional multiple selection and selected-only filtering. Its Get/Set use a single ID or nil in single mode, and an array of IDs in multiple mode. SetItems preserves matching selections; SetPage clamps to available pages. Selection does not equip anything or contact a server. Images that are empty or inaccessible show a text fallback. Viewport accepts a caller-supplied Model or BasePart and clones it into a static WorldModel; no per-frame loop is required.
+ImageGrid uses reusable cards and pagination (3–24 entries per page), search, responsive columns, optional multiple selection and selected-only filtering. Its Get/Set use a single ID or nil in single mode, and an array of IDs in multiple mode. SetItems preserves matching selections; SetPage clamps to available pages. Selection does not equip anything or contact a server. Images that are empty or inaccessible show a text fallback. The gallery defaults to up to six compact cards per row and reduces columns on narrow screens. Image.SetColor and ImageGrid.SetItemColor tint artwork only.
 
-The standard MainPreview includes a Media tab. The optional examples/VolleyballVisualPreview.luau is a UI-only catalog demonstration based on a subset of supplied artwork identifiers; install GraphiteLibrary as a sibling ModuleScript. Its PlaceId guard runs before requiring the library, so it exits outside 73956553001240. It does not install a game hook, change equipment, modify flags, share player data or integrate a licensing loader. Asset availability is not guaranteed.
+The standard MainPreview includes a generic Media tab. Game-specific scripts and catalogs do not belong in this repository.

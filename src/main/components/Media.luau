@@ -52,6 +52,7 @@ do
         return {
             Get = function() return image.Image end,
             Set = assign,
+            SetColor = function(color) if typeof(color) == "Color3" then image.ImageColor3 = color end end,
             SetScaleType = function(mode) if typeof(mode) == "EnumItem" and mode.EnumType == Enum.ScaleType then image.ScaleType = mode end end,
         }
     end
@@ -60,8 +61,9 @@ do
         options = options or {}
         local owner, theme = self.tab.owner, self.tab.owner.style.theme
         local pageSize = math.round(bounded(options.PageSize, 9, 3, 24))
-        local maxColumns = math.round(bounded(options.Columns, 3, 1, 4))
-        local cardHeight = math.round(bounded(options.CardHeight, 112, 84, 200))
+        local maxColumns = math.round(bounded(options.Columns, 6, 1, 6))
+        local minCardWidth = math.round(bounded(options.MinCardWidth, 78, 60, 200))
+        local cardHeight = math.round(bounded(options.CardHeight, 90, 76, 200))
         local multiple = options.Multiple == true
         local row = mediaRow(self, title, 150)
         local search = field(row, "Search images...", UDim2.new(1, 0, 0, 34))
@@ -110,6 +112,7 @@ do
                     local entry = {
                         Id = value.Id, Title = tostring(value.Title or value.Id),
                         Image = imageSource(value.Image), Subtitle = tostring(value.Subtitle or ""),
+                        Color = typeof(value.Color) == "Color3" and value.Color or Color3.new(1, 1, 1),
                         Search = string.lower(tostring(value.Title or value.Id) .. " " .. value.Id .. " " .. tostring(value.Subtitle or "")),
                     }
                     index[entry.Id] = entry
@@ -138,10 +141,11 @@ do
             end, true)
             slot.card.ClipsDescendants = true
             slot.stroke = outline(slot.card)
-            local _, _, set = artwork(slot.card, UDim2.new(1, -12, 0, cardHeight - 51), UDim2.fromOffset(6, 6), Enum.ScaleType.Fit)
+            local _, img, set = artwork(slot.card, UDim2.new(1, -8, 0, cardHeight - 40), UDim2.fromOffset(4, 4), Enum.ScaleType.Fit)
+            slot.image = img
             slot.setImage = set
-            slot.title = text(slot.card, "TextLabel", "", 12, {Position = UDim2.new(0, 6, 1, -38), Size = UDim2.new(1, -12, 0, 19), TextXAlignment = Enum.TextXAlignment.Center})
-            slot.subtitle = text(slot.card, "TextLabel", "", 10, {Position = UDim2.new(0, 6, 1, -20), Size = UDim2.new(1, -12, 0, 15), TextColor3 = owner.style.textColors.Muted})
+            slot.title = text(slot.card, "TextLabel", "", 11, {Position = UDim2.new(0, 3, 1, -33), Size = UDim2.new(1, -6, 0, 17), TextXAlignment = Enum.TextXAlignment.Center})
+            slot.subtitle = text(slot.card, "TextLabel", "", 10, {Position = UDim2.new(0, 3, 1, -16), Size = UDim2.new(1, -6, 0, 13), TextColor3 = owner.style.textColors.Muted})
             slot.marker = frame(slot.card, theme.accent, {Position = UDim2.new(1, -11, 0, 5), Size = UDim2.fromOffset(6, 6), ZIndex = 3, Visible = false})
             round(slot.marker, 6)
             bindAccent(owner.style, slot.marker, function(object, color) object.BackgroundColor3 = color; paint(slot) end)
@@ -163,7 +167,7 @@ do
             page = math.clamp(page, 1, pages)
             local width = row.AbsoluteSize.X / math.max(0.01, owner.openScale.Scale)
             if width < 1 then width = 300 end
-            local cols = math.clamp(math.floor((width + 8) / 112), 1, maxColumns)
+            local cols = math.clamp(math.floor((width + 8) / (minCardWidth + 8)), 1, maxColumns)
             local gap = 8
             local height = math.max(44, math.ceil(math.min(pageSize, math.max(0, #filtered - (page - 1) * pageSize)) / cols) * (cardHeight + gap) - gap)
             grid.Size = UDim2.new(1, 0, 0, height)
@@ -189,6 +193,7 @@ do
                         slot.title.Text, slot.subtitle.Text = entry.Title, entry.Subtitle
                         slot.setImage(entry.Image, entry.Title:sub(1, 2):upper())
                     end
+                    slot.image.ImageColor3 = entry.Color
                     paint(slot)
                 end
             end
@@ -207,52 +212,13 @@ do
             end,
             SetSearch = function(value) search.Text = type(value) == "string" and value or ""; page = 1; refresh() end,
             SetSelectedOnly = function(value) selectedOnly = value == true; page = 1; refresh() end,
+            SetItemColor = function(id, color)
+                if typeof(color) ~= "Color3" or not index[id] then return false end
+                index[id].Color = color; refresh(); return true
+            end,
             SetPage = function(value) page = math.round(bounded(value, 1, 1, pages)); refresh() end,
             Clear = function() table.clear(selected); refresh(); emit() end,
         }
     end
 
-    -- Static model preview. The caller supplies an owned model/part; no live
-    -- character lookup, remote asset loader, physics or per-frame animation.
-    function Section:Viewport(title, source, options)
-        options = options or {}
-        local height = math.round(bounded(options.Height, 180, 64, 420))
-        local row = mediaRow(self, title, height + 36)
-        local viewport = create("ViewportFrame", row, {
-            Position = UDim2.fromOffset(0, 32), Size = UDim2.new(1, 0, 0, height),
-            BackgroundColor3 = styleFor(row).theme.rail, BorderSizePixel = 0,
-            Ambient = Color3.fromRGB(175, 175, 175), LightColor = Color3.new(1, 1, 1),
-            LightDirection = Vector3.new(-1, -1, -1),
-        })
-        round(viewport, 8)
-        local camera = create("Camera", viewport, {FieldOfView = 40})
-        viewport.CurrentCamera = camera
-        local world = create("WorldModel", viewport, {})
-        local model
-        local fallback = text(viewport, "TextLabel", "No model", 13, {Size = UDim2.fromScale(1, 1), TextColor3 = styleFor(row).textColors.Muted})
-        local function set(value)
-            if model then model:Destroy(); model = nil end
-            fallback.Visible = true
-            if typeof(value) ~= "Instance" or not (value:IsA("Model") or value:IsA("BasePart")) then return false end
-            local ok, clone = pcall(function() return value:Clone() end)
-            if not ok or not clone then return false end
-            for _, child in ipairs(clone:GetDescendants()) do
-                if child:IsA("LuaSourceContainer") or child:IsA("Sound") then child:Destroy()
-                elseif child:IsA("BasePart") then child.Anchored = true; child.CanCollide = false; child.CanTouch = false; child.CanQuery = false end
-            end
-            local wrapper = Instance.new("Model")
-            clone.Parent = wrapper
-            if clone:IsA("BasePart") then clone.Anchored = true; clone.CanCollide = false; clone.CanTouch = false; clone.CanQuery = false end
-            if not wrapper:FindFirstChildWhichIsA("BasePart", true) then wrapper:Destroy(); return false end
-            local cf, size = wrapper:GetBoundingBox()
-            local distance = math.max(1, size.Magnitude) / (2 * math.tan(math.rad(camera.FieldOfView / 2))) * 1.35
-            camera.CFrame = CFrame.lookAt(cf.Position + Vector3.new(1, 0.65, 1).Unit * distance, cf.Position)
-            wrapper.Parent = world
-            model = wrapper
-            fallback.Visible = false
-            return true
-        end
-        set(source)
-        return {Set = set, Clear = function() set(nil) end}
-    end
 end

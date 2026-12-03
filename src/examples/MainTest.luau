@@ -31,7 +31,7 @@ for _, spec in ipairs({
     {"Progress", symbols.Chart}, {"Notifications", symbols.Notice}, {"Window", symbols.Monitor},
     {"Search", symbols.Search}, {"Configuration", symbols.Folder}, {"Icons", symbols.Star}, {"Media", symbols.Layers},
 }) do
-    tabs[spec[1]] = window:AddTab(spec[1], spec[2], {Columns = spec[1] == "Overview" and 1 or 2})
+    tabs[spec[1]] = window:AddTab(spec[1], spec[2], {Columns = (spec[1] == "Overview" or spec[1] == "Media") and 1 or 2})
 end
 local settings = window:AddTab("Settings", symbols.Settings, {Dock = true})
 local themes = window:AddTab("Themes", symbols.Palette, {Dock = true})
@@ -280,7 +280,7 @@ local samples = {}
 for i = 1, 15 do
     samples[i] = {Id = "test" .. i, Title = "Image " .. i, Subtitle = "Test item", Image = "rbxthumb://type=AvatarHeadShot&id=" .. i .. "&w=150&h=150"}
 end
-local gallery = media:ImageGrid("ImageGrid / Multiple", samples, function(ids) report("ImageGrid", names(ids)) end, {Multiple = true, PageSize = 6})
+local gallery = media:ImageGrid("ImageGrid / Multiple", samples, function(ids) report("ImageGrid", names(ids)) end, {Multiple = true, PageSize = 18, Columns = 6, MinCardWidth = 78, CardHeight = 90})
 local mediaMethods = tabs.Media:AddSection("Media methods")
 mediaMethods:Button("Image.Set()", "Test", function() picture.Set("rbxthumb://type=AvatarHeadShot&id=2&w=150&h=150") end)
 mediaMethods:Button("Image / Fallback", "Test", function() picture.Set("") end)
@@ -291,19 +291,9 @@ mediaMethods:Toggle("ImageGrid.SetSelectedOnly()", false, function(value) galler
 mediaMethods:Button("ImageGrid.SetSearch()", "Test", function() gallery.SetSearch("Image 1") end)
 mediaMethods:Button("ImageGrid.SetItems()", "Test", function() gallery.SetItems(samples) end)
 mediaMethods:Button("ImageGrid.SetPage()", "Test", function() gallery.SetSearch(""); gallery.SetPage(2) end)
-local samplePart = Instance.new("Part")
-samplePart.Shape = Enum.PartType.Ball
-samplePart.Size = Vector3.new(4, 4, 4)
-samplePart.Color = orange
-local viewport = mediaMethods:Viewport("Viewport / Static model", samplePart, {Height = 150})
-samplePart:Destroy()
-mediaMethods:Button("Viewport.Clear()", "Test", function() viewport.Clear() end)
-mediaMethods:Button("Viewport.Set()", "Test", function()
-    local part = Instance.new("Part")
-    part.Size = Vector3.new(3, 4, 2)
-    part.Color = blue
-    viewport.Set(part)
-    part:Destroy()
+mediaMethods:ColorPicker("Image.SetColor()", orange, function(color) picture.SetColor(color) end)
+mediaMethods:ColorPicker("ImageGrid.SetItemColor()", blue, function(color)
+    for _, id in ipairs(gallery.Get()) do gallery.SetItemColor(id, color) end
 end)
 window:Select(tabs.Dropdown)
 window:Notify({Kind = "Success", Title = "Graphite test ready", Text = "Select a component tab to test its API."})
