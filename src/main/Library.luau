@@ -256,6 +256,7 @@ function Library:CreateWindow(options: WindowOptions?)
     end, {Description = "Start minimized the next time this UI runs."})
     ui:Button("Kill Hub","Unload",function() window:RequestClose() end)
     local session = settingsTab:AddSection("Session", {Collapsible = false})
+    window.sessionSection = session
     window.teleportToggle = session:Toggle("Auto Execute on Teleport", false, function(value)
         window:SetAutoExecuteOnTeleport(value)
     end, {Description = "Runs the developer-provided TeleportScript after teleporting. Requires queue_on_teleport support."})
@@ -264,7 +265,7 @@ function Library:CreateWindow(options: WindowOptions?)
     end, {Description = "Reconnects after disconnecting, with up to five spaced attempts."})
     window:SetAutoExecuteOnTeleport(settings.AutoExecuteOnTeleport == true)
     window:SetAutoRejoin(settings.AutoRejoin == true)
-    local display = settingsTab:AddSection("Display")
+    local display = settings.DisplayControls == false and ui or settingsTab:AddSection("Display")
     local descriptionsToggle = display:Toggle("Descriptions", window.descriptionsVisible, function(value) window:SetDescriptionsVisible(value) end)
     local navigationToggle = display:Toggle("Show tab bar", not window.navigationHidden, function(value) window:SetTabBarVisible(value) end)
     local noticeSelector = display:Dropdown("Notification position", {
@@ -289,7 +290,7 @@ function Library:CreateWindow(options: WindowOptions?)
     window.navigationToggle = navigationToggle
     window.settingsStore = makeSettingsStore(settings, Players.LocalPlayer)
     window.savedControls, window.loadedValues = {}, {}
-    local storage = settingsTab:AddSection("Saving", {Collapsible = false})
+    local storage = settings.ConfigurationControls == false and nil or settingsTab:AddSection("Saving", {Collapsible = false})
     local startupNotice
     if window.settingsStore then
         window.settingsScope = window.settingsStore.Scope
@@ -309,14 +310,15 @@ function Library:CreateWindow(options: WindowOptions?)
             glassSlider.Set(window.glassStrength * 100, true)
             bindButton.Text = window.toggleKeys[1].Name
         end
-        window.scopeSelector = storage:Dropdown("Save scope", {"Per account", "For all accounts"}, window.settingsScope, function(scope)
+        if storage then window.scopeSelector = storage:Dropdown("Save scope", {"Per account", "For all accounts"}, window.settingsScope, function(scope)
             window:SetSettingsScope(scope)
             if window.refreshThemes then window.refreshThemes() end
         end)
-        window.settingsStatus = storage:Label("Changes save automatically.")
-        addConfigControls(window, settingsTab)
+        window.settingsStatus = storage:Label("Changes save automatically.") end
+        if not storage then window.settingsStatus = {Text=""} end
+        if settings.ConfigurationControls ~= false then addConfigControls(window, settingsTab) end
         if settings.CustomThemes then addThemeControls(window, themes) end
-        local autoload = window.settingsStore.GetAutoload(window.settingsScope)
+        local autoload = settings.ConfigurationControls ~= false and window.settingsStore.GetAutoload(window.settingsScope)
         local profile = autoload and window.settingsStore.LoadConfig(window.settingsScope, autoload)
         if profile then
             window:ApplySettings(profile)
@@ -334,7 +336,7 @@ function Library:CreateWindow(options: WindowOptions?)
         end
     else
         if settings.CustomThemes then addThemeControls(window, themes) end
-        storage:Label(settings.SaveSettings == false and "Automatic saving is disabled for this window." or "Automatic saving requires file storage in this environment.")
+        if storage then storage:Label(settings.SaveSettings == false and "Automatic saving is disabled for this window." or "Automatic saving requires file storage in this environment.") end
     end
     window:SetOpen(settings.OpenOnLoad ~= false and not window.autoHide)
     if window.isOpen and startupNotice then window:Notify(startupNotice) end
@@ -342,3 +344,4 @@ function Library:CreateWindow(options: WindowOptions?)
 end
 
 return Library
+

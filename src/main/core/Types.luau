@@ -26,6 +26,8 @@ type WindowOptions = {
     DefaultTheme: string?,
     AppearanceInThemes: boolean?,
     CustomThemes: boolean?,
+    ConfigurationControls: boolean?,
+    DisplayControls: boolean?,
     TextColors: {
         Primary: Color3?, Muted: Color3?, Heading: Color3?, Section: Color3?,
         Navigation: Color3?, NavigationActive: Color3?, Button: Color3?,
@@ -92,4 +94,5 @@ local Tab = {}
 Tab.__index = Tab
 local Section = {}
 Section.__index = Section
+
 

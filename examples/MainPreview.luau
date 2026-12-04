@@ -138,6 +138,7 @@ local function scrollingFrame(parent: Instance, properties: Properties)
     return create("ScrollingFrame", parent, properties)
 end
 
+
 local iconMasks = {
     info = "000000000001100000000000000000016adeeda6200000000000007efffeefffe810000000001bffa531125affc200000001cfc4000000003bfd2000000cfb100000000000afd100007fc100000bc100000bf90001ef3000000de1000002ef2006fb00000001100000009f800af500000000000000004fc00df20000000bc10000001ee11ee10000000ef20000000df21ee10000000cf20000000df20df20000000df20000001ee10af50000000df20000003fc006fa0000000df20000008f8002ef2000000cd1000001ef30008fb00000011000000afa00001dfa0000000000008fe2000002dfb2000000002afe400000002dfe94100138efe400000000019fffeddefffa200000000000027ceffec830000000000000000012210000000000",
     sidebar = "0000000000000000000000000000011111111111111100000008deeeeeeeeeeeeeee9100008ffeeeffeeeeeeeeeffa0000ef4111df3111111113ef2001ee0000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ee1000df2000000000df2001ef3000df2000000002ef20009fedddffdddddddddefb00001affffffffffffffffb100000022222222222222220000000000000000000000000000",
@@ -338,6 +339,7 @@ local function stack(parent: Instance, gap: number)
     return create("UIListLayout", parent, { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, gap) })
 end
 
+
 -- One heartbeat driver, independent property channels, and interruption-safe completion.
 -- Native GUI property interpolation avoids overlapping Tween cancellation across controls.
 local MotionRunService = game:GetService("RunService")
@@ -425,6 +427,7 @@ local function animate(target: Instance, duration: number, properties: Propertie
         startMotion()
     end
 end
+
 
 local buttonStates = setmetatable({}, { __mode = "k" })
 -- Glass only applies to content controls, not modal dialogs or notifications.
@@ -536,6 +539,7 @@ local function field(parent: Instance, placeholder: string, size: UDim2)
     return element
 end
 
+
 type NotificationPosition = "TopLeft" | "TopCenter" | "TopRight" | "BottomLeft" | "BottomCenter" | "BottomRight"
 
 type NotificationSettings = {
@@ -564,6 +568,8 @@ type WindowOptions = {
     DefaultTheme: string?,
     AppearanceInThemes: boolean?,
     CustomThemes: boolean?,
+    ConfigurationControls: boolean?,
+    DisplayControls: boolean?,
     TextColors: {
         Primary: Color3?, Muted: Color3?, Heading: Color3?, Section: Color3?,
         Navigation: Color3?, NavigationActive: Color3?, Button: Color3?,
@@ -630,6 +636,7 @@ local Tab = {}
 Tab.__index = Tab
 local Section = {}
 Section.__index = Section
+
 
 -- From Uiverse.io by adamgiebl - https://uiverse.io/adamgiebl/curvy-earwig-79
 -- MIT License, Copyright (c) adamgiebl (Adam Giebl)
@@ -989,6 +996,7 @@ local function installPattern(owner, name)
     end
     return true
 end
+
 local HttpService = game:GetService("HttpService")
 
 local function configName(value: string): string
@@ -1188,6 +1196,7 @@ local function trackConfig(owner, options, handle, kind)
     end
 end
 
+
 local function tooltipPosition(pointer: Vector2, bounds: Vector2, size: Vector2): (number, number)
     local gap, margin = 6, 5
     local x, y = pointer.X + gap, pointer.Y + gap
@@ -1231,6 +1240,7 @@ local function bindTooltip(owner, control: GuiButton, copy: string)
     control.MouseLeave:Connect(function() owner:HideTooltip(control) end)
     control.Activated:Connect(function() owner:HideTooltip(control) end)
 end
+
 
 local pageScrollInset = 10
 local pageContentInset = 8
@@ -1965,6 +1975,7 @@ function Window.new(parent: PlayerGui, title: string?, options: WindowOptions?)
     return self
 end
 
+
 local function fitAxis(viewport: number, preferred: number, minimum: number, maximum: number, maximized: boolean): number
     local available = math.max(1, math.floor(viewport))
     if maximized then return available end
@@ -2306,6 +2317,7 @@ function Window:SetLauncherVisible(enabled: boolean)
     self:QueueSave()
 end
 
+
 function Window:SetAutoExecuteOnTeleport(enabled: boolean)
     if self.destroyed then return end
     local session = self.session
@@ -2416,6 +2428,7 @@ function Window:StartSession(options)
         if session.retry then task.cancel(session.retry); session.retry = nil end
     end)
 end
+
 
 function Window:SetAutoHide(enabled: boolean)
     if self.destroyed then return end
@@ -2607,6 +2620,7 @@ function Window:SetNotificationPosition(position: NotificationPosition)
     return true
 end
 
+
 -- From Uiverse.io by Cybercom682 - https://uiverse.io/Cybercom682/empty-wolverine-58
 -- MIT License, Copyright (c) Cybercom682
 local noticeKinds = {
@@ -2778,6 +2792,7 @@ function Window:Notify(options: NotificationOptions)
     armTimer(duration)
     return notice.dismiss
 end
+
 
 function Window:CloseModal(immediate: boolean?)
     self:HideTooltip()
@@ -3177,6 +3192,7 @@ function Window:AddTab(name: string, iconName: string?, options: TabOptions?)
     return tab
 end
 
+
 local cardInset = 10
 local cardPadding = 8
 local cardGap = 3
@@ -3492,6 +3508,7 @@ function Section:Input(title: string, initial: string, onChanged: (string) -> ()
     return handle
 end
 
+
 -- Inline selectors: single and multiple selection share the same layout and API.
 -- All selections are local UI state; no game actions are performed here.
 function Window:CloseDropdown()
@@ -3668,11 +3685,12 @@ local function inlineSelector(section, title: string, values: {string}, initial,
     end
     local function refresh()
         local listNames = {}
-        for _, name in ipairs(choices) do
+        for index, name in ipairs(choices) do
             local checked = selected[name] == true
             local item = items[name]
             if checked then table.insert(listNames, name) end
             if item then
+                item.button.LayoutOrder = checked and index or #choices + index
                 item.mark.Visible = checked
                 item.box.BackgroundColor3 = checked and theme.accentSurface or theme.rail
                 item.border.Color = checked and theme.accent or theme.line
@@ -3749,9 +3767,12 @@ local function inlineSelector(section, title: string, values: {string}, initial,
     searchBox:GetPropertyChangedSignal("Text"):Connect(filter)
     searchBox.FocusLost:Connect(function(enter)
         if not enter or not open then return end
-        for _, name in ipairs(choices) do
-            if items[name].button.Visible then selectValue(name); break end
+        local first,order
+        for _,name in ipairs(choices) do
+            local item=items[name].button
+            if item.Visible and (not order or item.LayoutOrder<order) then first,order=name,item.LayoutOrder end
         end
+        if first then selectValue(first) end
     end)
     local function selectAll()
         if not multiple then return end
@@ -3861,6 +3882,7 @@ function Section:MultiDropdown(title: string, values: {string}, initial: {string
     return inlineSelector(self, title, values, initial, onChanged, options, true)
 end
 
+
 local function sliderValue(value: number, minimum: number, maximum: number, step: number): number
     if value <= minimum then return minimum end
     if value >= maximum then return maximum end
@@ -3952,6 +3974,7 @@ function Section:Slider(title: string, minimum: number, maximum: number, step: n
     trackConfig(owner, options, handle, "number")
     return handle
 end
+
 
 
 
@@ -4217,6 +4240,7 @@ function Section:ColorPicker(title: string, initial: Color3, onChanged: (Color3)
     return handle
 end
 
+
 -- A reusable, ordered list with direct manipulation and keyboard-friendly arrows.
 function Section:Priority(title: string, initial: {string}, onChanged: ({string}) -> ())
     assert(#initial > 0, "Priority requires at least one item")
@@ -4396,6 +4420,7 @@ function Section:Progress(title: string, initial: number)
     return {Set = function(_, value) set(value) end}
 end
 
+
 -- Media presentation components. No external requests, asset extraction or game hooks.
 do
     local function imageSource(value)
@@ -4437,7 +4462,7 @@ do
             image.Image = imageSource(value)
             refresh()
         end
-        return holder, image, set
+        return holder, image, set, fallback
     end
 
     function Section:Image(title, source, options)
@@ -4462,9 +4487,11 @@ do
         local maxColumns = math.round(bounded(options.Columns, 6, 1, 6))
         local minCardWidth = math.round(bounded(options.MinCardWidth, 78, 60, 200))
         local cardHeight = math.round(bounded(options.CardHeight, 90, 76, 200))
+        local favorites=type(options.Favorites)=="table" and options.Favorites or {}
+        local favoriteOnly=false
         local multiple = options.Multiple == true
         local row = mediaRow(self, title, 150)
-        local search = field(row, "Search images...", UDim2.new(1, 0, 0, 34))
+        local search = field(row, "Search this collection", UDim2.new(1, -142, 0, 34))
         search.Position = UDim2.fromOffset(0, 33)
         local grid = frame(row, theme.card, {Position = UDim2.fromOffset(0, 76), BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0)})
         local footer = frame(row, theme.card, {BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 32)})
@@ -4472,6 +4499,13 @@ do
         local entries, index, filtered, selected, slots = {}, {}, {}, {}, {}
         local page, pages, selectedOnly = 1, 1, false
         local refresh
+        local filterButton
+        filterButton=button(row,"All items",UDim2.fromOffset(134,34),function()
+            favoriteOnly=not favoriteOnly
+            filterButton.Text=favoriteOnly and "Favorites" or "All items"
+            page=1;refresh()
+        end)
+        filterButton.Position=UDim2.new(1,-134,0,33)
         local previous = button(footer, "<", UDim2.fromOffset(36, 30), function() if page > 1 then page -= 1; refresh() end end)
         local nextButton = button(footer, ">", UDim2.fromOffset(36, 30), function() if page < pages then page += 1; refresh() end end)
         nextButton.AnchorPoint = Vector2.new(1, 0)
@@ -4531,6 +4565,7 @@ do
             slot.card = button(grid, "", UDim2.fromOffset(100, cardHeight), function()
                 if not slot.entry then return end
                 local id = slot.entry.Id
+                if type(options.OnFocus)=="function" then options.OnFocus(id) end
                 local wasSelected = selected[id] == true
                 if not multiple then table.clear(selected) end
                 selected[id] = not wasSelected or nil
@@ -4539,11 +4574,29 @@ do
             end, true)
             slot.card.ClipsDescendants = true
             slot.stroke = outline(slot.card)
-            local _, img, set = artwork(slot.card, UDim2.new(1, -8, 0, cardHeight - 40), UDim2.fromOffset(4, 4), Enum.ScaleType.Fit)
+            local _, img, set, fallback = artwork(slot.card, UDim2.new(1, -8, 0, cardHeight - (options.ActionText and 65 or 40)), UDim2.fromOffset(4, 4), Enum.ScaleType.Fit)
             slot.image = img
+            slot.fallback = fallback
             slot.setImage = set
-            slot.title = text(slot.card, "TextLabel", "", 11, {Position = UDim2.new(0, 3, 1, -33), Size = UDim2.new(1, -6, 0, 17), TextXAlignment = Enum.TextXAlignment.Center})
-            slot.subtitle = text(slot.card, "TextLabel", "", 10, {Position = UDim2.new(0, 3, 1, -16), Size = UDim2.new(1, -6, 0, 13), TextColor3 = owner.style.textColors.Muted})
+            slot.favorite=button(slot.card,"",UDim2.fromOffset(26,26),function()
+                if not slot.entry then return end
+                local id=slot.entry.Id
+                favorites[id]=not favorites[id] or nil
+                if type(options.OnFavorite)=="function" then options.OnFavorite(id,favorites[id]==true) end
+                refresh()
+            end)
+            slot.favorite.Position=UDim2.new(1,-30,0,4)
+            slot.favorite.ZIndex=5
+            icon(slot.favorite,"star",theme.accent,14,UDim2.fromOffset(6,6))
+            if options.ActionText then
+                slot.action=button(slot.card,tostring(options.ActionText),UDim2.new(1,-10,0,23),function()
+                    if slot.entry and type(options.OnAction)=="function" then options.OnAction(slot.entry.Id) end
+                end)
+                slot.action.Position=UDim2.new(0,5,1,-27)
+                slot.action.ZIndex=4
+            end
+            slot.title = text(slot.card, "TextLabel", "", 11, {Position = UDim2.new(0, 3, 1, options.ActionText and -52 or -33), Size = UDim2.new(1, -6, 0, 17), TextXAlignment = Enum.TextXAlignment.Center})
+            slot.subtitle = text(slot.card, "TextLabel", "", 10, {Visible=not options.ActionText, Position = UDim2.new(0, 3, 1, -16), Size = UDim2.new(1, -6, 0, 13), TextColor3 = owner.style.textColors.Muted})
             slot.marker = frame(slot.card, theme.accent, {Position = UDim2.new(1, -11, 0, 5), Size = UDim2.fromOffset(6, 6), ZIndex = 3, Visible = false})
             round(slot.marker, 6)
             bindAccent(owner.style, slot.marker, function(object, color) object.BackgroundColor3 = color; paint(slot) end)
@@ -4557,10 +4610,14 @@ do
             table.clear(filtered)
             local query = string.lower(search.Text)
             for _, entry in ipairs(entries) do
-                if (not selectedOnly or selected[entry.Id]) and (query == "" or entry.Search:find(query, 1, true)) then
+                if (not selectedOnly or selected[entry.Id]) and (not favoriteOnly or favorites[entry.Id]) and (query == "" or entry.Search:find(query, 1, true)) then
                     table.insert(filtered, entry)
                 end
             end
+            table.sort(filtered,function(a,b)
+                if (selected[a.Id]==true)~=(selected[b.Id]==true) then return selected[a.Id]==true end
+                return string.lower(a.Title)<string.lower(b.Title)
+            end)
             pages = math.max(1, math.ceil(#filtered / pageSize))
             page = math.clamp(page, 1, pages)
             local width = row.AbsoluteSize.X / math.max(0.01, owner.openScale.Scale)
@@ -4589,8 +4646,13 @@ do
                     slot.card.Position = UDim2.new(column / cols, gap * column / cols, 0, line * (cardHeight + gap))
                     if changed then
                         slot.title.Text, slot.subtitle.Text = entry.Title, entry.Subtitle
-                        slot.setImage(entry.Image, entry.Title:sub(1, 2):upper())
+                        slot.setImage(entry.Image, "Image unavailable")
+                        if type(options.RenderImage)=="function" then
+                            local ok,reason=pcall(options.RenderImage,slot.image,slot.fallback,entry.Id,entry.Title)
+                            if not ok then warn("[Graphite] ImageGrid artwork: "..tostring(reason)) end
+                        end
                     end
+                    slot.favorite.BackgroundTransparency=favorites[entry.Id] and 0.05 or 0.65
                     slot.image.ImageColor3 = entry.Color
                     paint(slot)
                 end
@@ -4619,7 +4681,34 @@ do
         }
     end
 
+    function Section:Segmented(title,values,initial,onChanged)
+        local row,heading=self:Row(title,1)
+        heading.Visible=false
+        row.Size=UDim2.new(1,0,0,36)
+        local selected=initial
+        local controls={}
+        local theme=self.tab.owner.style.theme
+        local function paint()
+            for value,control in pairs(controls) do
+                control.BackgroundColor3=value==selected and theme.accentSurface or theme.rail
+            end
+        end
+        for index,value in ipairs(values) do
+            local control=button(row,value,UDim2.new(1/#values,-6,0,32),function()
+                selected=value;paint();if onChanged then onChanged(value) end
+            end)
+            control.Position=UDim2.new((index-1)/#values,3,0,2)
+            controls[value]=control
+        end
+        paint()
+        bindAccent(self.tab.owner.style,row,function()paint()end)
+        return {Get=function()return selected end,Set=function(value,silent)
+            selected=value;paint();if not silent and onChanged then onChanged(value) end
+        end}
+    end
+
 end
+
 local Library = {
     ThemeNames = table.freeze(table.clone(themeNames)),
     PaletteNames = table.freeze(table.clone(themeNames)),
@@ -4878,6 +4967,7 @@ function Library:CreateWindow(options: WindowOptions?)
     end, {Description = "Start minimized the next time this UI runs."})
     ui:Button("Kill Hub","Unload",function() window:RequestClose() end)
     local session = settingsTab:AddSection("Session", {Collapsible = false})
+    window.sessionSection = session
     window.teleportToggle = session:Toggle("Auto Execute on Teleport", false, function(value)
         window:SetAutoExecuteOnTeleport(value)
     end, {Description = "Runs the developer-provided TeleportScript after teleporting. Requires queue_on_teleport support."})
@@ -4886,7 +4976,7 @@ function Library:CreateWindow(options: WindowOptions?)
     end, {Description = "Reconnects after disconnecting, with up to five spaced attempts."})
     window:SetAutoExecuteOnTeleport(settings.AutoExecuteOnTeleport == true)
     window:SetAutoRejoin(settings.AutoRejoin == true)
-    local display = settingsTab:AddSection("Display")
+    local display = settings.DisplayControls == false and ui or settingsTab:AddSection("Display")
     local descriptionsToggle = display:Toggle("Descriptions", window.descriptionsVisible, function(value) window:SetDescriptionsVisible(value) end)
     local navigationToggle = display:Toggle("Show tab bar", not window.navigationHidden, function(value) window:SetTabBarVisible(value) end)
     local noticeSelector = display:Dropdown("Notification position", {
@@ -4911,7 +5001,7 @@ function Library:CreateWindow(options: WindowOptions?)
     window.navigationToggle = navigationToggle
     window.settingsStore = makeSettingsStore(settings, Players.LocalPlayer)
     window.savedControls, window.loadedValues = {}, {}
-    local storage = settingsTab:AddSection("Saving", {Collapsible = false})
+    local storage = settings.ConfigurationControls == false and nil or settingsTab:AddSection("Saving", {Collapsible = false})
     local startupNotice
     if window.settingsStore then
         window.settingsScope = window.settingsStore.Scope
@@ -4931,14 +5021,15 @@ function Library:CreateWindow(options: WindowOptions?)
             glassSlider.Set(window.glassStrength * 100, true)
             bindButton.Text = window.toggleKeys[1].Name
         end
-        window.scopeSelector = storage:Dropdown("Save scope", {"Per account", "For all accounts"}, window.settingsScope, function(scope)
+        if storage then window.scopeSelector = storage:Dropdown("Save scope", {"Per account", "For all accounts"}, window.settingsScope, function(scope)
             window:SetSettingsScope(scope)
             if window.refreshThemes then window.refreshThemes() end
         end)
-        window.settingsStatus = storage:Label("Changes save automatically.")
-        addConfigControls(window, settingsTab)
+        window.settingsStatus = storage:Label("Changes save automatically.") end
+        if not storage then window.settingsStatus = {Text=""} end
+        if settings.ConfigurationControls ~= false then addConfigControls(window, settingsTab) end
         if settings.CustomThemes then addThemeControls(window, themes) end
-        local autoload = window.settingsStore.GetAutoload(window.settingsScope)
+        local autoload = settings.ConfigurationControls ~= false and window.settingsStore.GetAutoload(window.settingsScope)
         local profile = autoload and window.settingsStore.LoadConfig(window.settingsScope, autoload)
         if profile then
             window:ApplySettings(profile)
@@ -4956,7 +5047,7 @@ function Library:CreateWindow(options: WindowOptions?)
         end
     else
         if settings.CustomThemes then addThemeControls(window, themes) end
-        storage:Label(settings.SaveSettings == false and "Automatic saving is disabled for this window." or "Automatic saving requires file storage in this environment.")
+        if storage then storage:Label(settings.SaveSettings == false and "Automatic saving is disabled for this window." or "Automatic saving requires file storage in this environment.") end
     end
     window:SetOpen(settings.OpenOnLoad ~= false and not window.autoHide)
     if window.isOpen and startupNotice then window:Notify(startupNotice) end
@@ -4964,6 +5055,7 @@ function Library:CreateWindow(options: WindowOptions?)
 end
 
 return Library
+
 end
 
 local library = buildLibrary()
@@ -5267,3 +5359,4 @@ end)
 window:Select(tabs.Dropdown)
 window:Notify({Kind = "Success", Title = "Graphite test ready", Text = "Select a component tab to test its API."})
 return window
+

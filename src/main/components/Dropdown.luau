@@ -174,11 +174,12 @@ local function inlineSelector(section, title: string, values: {string}, initial,
     end
     local function refresh()
         local listNames = {}
-        for _, name in ipairs(choices) do
+        for index, name in ipairs(choices) do
             local checked = selected[name] == true
             local item = items[name]
             if checked then table.insert(listNames, name) end
             if item then
+                item.button.LayoutOrder = checked and index or #choices + index
                 item.mark.Visible = checked
                 item.box.BackgroundColor3 = checked and theme.accentSurface or theme.rail
                 item.border.Color = checked and theme.accent or theme.line
@@ -255,9 +256,12 @@ local function inlineSelector(section, title: string, values: {string}, initial,
     searchBox:GetPropertyChangedSignal("Text"):Connect(filter)
     searchBox.FocusLost:Connect(function(enter)
         if not enter or not open then return end
-        for _, name in ipairs(choices) do
-            if items[name].button.Visible then selectValue(name); break end
+        local first,order
+        for _,name in ipairs(choices) do
+            local item=items[name].button
+            if item.Visible and (not order or item.LayoutOrder<order) then first,order=name,item.LayoutOrder end
         end
+        if first then selectValue(first) end
     end)
     local function selectAll()
         if not multiple then return end
@@ -366,4 +370,5 @@ end
 function Section:MultiDropdown(title: string, values: {string}, initial: {string}, onChanged: ({string}) -> (), options: ControlOptions?)
     return inlineSelector(self, title, values, initial, onChanged, options, true)
 end
+
 

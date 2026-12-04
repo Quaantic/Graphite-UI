@@ -39,7 +39,7 @@ do
             image.Image = imageSource(value)
             refresh()
         end
-        return holder, image, set
+        return holder, image, set, fallback
     end
 
     function Section:Image(title, source, options)
@@ -64,9 +64,11 @@ do
         local maxColumns = math.round(bounded(options.Columns, 6, 1, 6))
         local minCardWidth = math.round(bounded(options.MinCardWidth, 78, 60, 200))
         local cardHeight = math.round(bounded(options.CardHeight, 90, 76, 200))
+        local favorites=type(options.Favorites)=="table" and options.Favorites or {}
+        local favoriteOnly=false
         local multiple = options.Multiple == true
         local row = mediaRow(self, title, 150)
-        local search = field(row, "Search images...", UDim2.new(1, 0, 0, 34))
+        local search = field(row, "Search this collection", UDim2.new(1, -142, 0, 34))
         search.Position = UDim2.fromOffset(0, 33)
         local grid = frame(row, theme.card, {Position = UDim2.fromOffset(0, 76), BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0)})
         local footer = frame(row, theme.card, {BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 32)})
@@ -74,6 +76,13 @@ do
         local entries, index, filtered, selected, slots = {}, {}, {}, {}, {}
         local page, pages, selectedOnly = 1, 1, false
         local refresh
+        local filterButton
+        filterButton=button(row,"All items",UDim2.fromOffset(134,34),function()
+            favoriteOnly=not favoriteOnly
+            filterButton.Text=favoriteOnly and "Favorites" or "All items"
+            page=1;refresh()
+        end)
+        filterButton.Position=UDim2.new(1,-134,0,33)
         local previous = button(footer, "<", UDim2.fromOffset(36, 30), function() if page > 1 then page -= 1; refresh() end end)
         local nextButton = button(footer, ">", UDim2.fromOffset(36, 30), function() if page < pages then page += 1; refresh() end end)
         nextButton.AnchorPoint = Vector2.new(1, 0)
@@ -133,6 +142,7 @@ do
             slot.card = button(grid, "", UDim2.fromOffset(100, cardHeight), function()
                 if not slot.entry then return end
                 local id = slot.entry.Id
+                if type(options.OnFocus)=="function" then options.OnFocus(id) end
                 local wasSelected = selected[id] == true
                 if not multiple then table.clear(selected) end
                 selected[id] = not wasSelected or nil
@@ -141,11 +151,29 @@ do
             end, true)
             slot.card.ClipsDescendants = true
             slot.stroke = outline(slot.card)
-            local _, img, set = artwork(slot.card, UDim2.new(1, -8, 0, cardHeight - 40), UDim2.fromOffset(4, 4), Enum.ScaleType.Fit)
+            local _, img, set, fallback = artwork(slot.card, UDim2.new(1, -8, 0, cardHeight - (options.ActionText and 65 or 40)), UDim2.fromOffset(4, 4), Enum.ScaleType.Fit)
             slot.image = img
+            slot.fallback = fallback
             slot.setImage = set
-            slot.title = text(slot.card, "TextLabel", "", 11, {Position = UDim2.new(0, 3, 1, -33), Size = UDim2.new(1, -6, 0, 17), TextXAlignment = Enum.TextXAlignment.Center})
-            slot.subtitle = text(slot.card, "TextLabel", "", 10, {Position = UDim2.new(0, 3, 1, -16), Size = UDim2.new(1, -6, 0, 13), TextColor3 = owner.style.textColors.Muted})
+            slot.favorite=button(slot.card,"",UDim2.fromOffset(26,26),function()
+                if not slot.entry then return end
+                local id=slot.entry.Id
+                favorites[id]=not favorites[id] or nil
+                if type(options.OnFavorite)=="function" then options.OnFavorite(id,favorites[id]==true) end
+                refresh()
+            end)
+            slot.favorite.Position=UDim2.new(1,-30,0,4)
+            slot.favorite.ZIndex=5
+            icon(slot.favorite,"star",theme.accent,14,UDim2.fromOffset(6,6))
+            if options.ActionText then
+                slot.action=button(slot.card,tostring(options.ActionText),UDim2.new(1,-10,0,23),function()
+                    if slot.entry and type(options.OnAction)=="function" then options.OnAction(slot.entry.Id) end
+                end)
+                slot.action.Position=UDim2.new(0,5,1,-27)
+                slot.action.ZIndex=4
+            end
+            slot.title = text(slot.card, "TextLabel", "", 11, {Position = UDim2.new(0, 3, 1, options.ActionText and -52 or -33), Size = UDim2.new(1, -6, 0, 17), TextXAlignment = Enum.TextXAlignment.Center})
+            slot.subtitle = text(slot.card, "TextLabel", "", 10, {Visible=not options.ActionText, Position = UDim2.new(0, 3, 1, -16), Size = UDim2.new(1, -6, 0, 13), TextColor3 = owner.style.textColors.Muted})
             slot.marker = frame(slot.card, theme.accent, {Position = UDim2.new(1, -11, 0, 5), Size = UDim2.fromOffset(6, 6), ZIndex = 3, Visible = false})
             round(slot.marker, 6)
             bindAccent(owner.style, slot.marker, function(object, color) object.BackgroundColor3 = color; paint(slot) end)
@@ -159,10 +187,14 @@ do
             table.clear(filtered)
             local query = string.lower(search.Text)
             for _, entry in ipairs(entries) do
-                if (not selectedOnly or selected[entry.Id]) and (query == "" or entry.Search:find(query, 1, true)) then
+                if (not selectedOnly or selected[entry.Id]) and (not favoriteOnly or favorites[entry.Id]) and (query == "" or entry.Search:find(query, 1, true)) then
                     table.insert(filtered, entry)
                 end
             end
+            table.sort(filtered,function(a,b)
+                if (selected[a.Id]==true)~=(selected[b.Id]==true) then return selected[a.Id]==true end
+                return string.lower(a.Title)<string.lower(b.Title)
+            end)
             pages = math.max(1, math.ceil(#filtered / pageSize))
             page = math.clamp(page, 1, pages)
             local width = row.AbsoluteSize.X / math.max(0.01, owner.openScale.Scale)
@@ -191,8 +223,13 @@ do
                     slot.card.Position = UDim2.new(column / cols, gap * column / cols, 0, line * (cardHeight + gap))
                     if changed then
                         slot.title.Text, slot.subtitle.Text = entry.Title, entry.Subtitle
-                        slot.setImage(entry.Image, entry.Title:sub(1, 2):upper())
+                        slot.setImage(entry.Image, "Image unavailable")
+                        if type(options.RenderImage)=="function" then
+                            local ok,reason=pcall(options.RenderImage,slot.image,slot.fallback,entry.Id,entry.Title)
+                            if not ok then warn("[Graphite] ImageGrid artwork: "..tostring(reason)) end
+                        end
                     end
+                    slot.favorite.BackgroundTransparency=favorites[entry.Id] and 0.05 or 0.65
                     slot.image.ImageColor3 = entry.Color
                     paint(slot)
                 end
@@ -221,4 +258,31 @@ do
         }
     end
 
+    function Section:Segmented(title,values,initial,onChanged)
+        local row,heading=self:Row(title,1)
+        heading.Visible=false
+        row.Size=UDim2.new(1,0,0,36)
+        local selected=initial
+        local controls={}
+        local theme=self.tab.owner.style.theme
+        local function paint()
+            for value,control in pairs(controls) do
+                control.BackgroundColor3=value==selected and theme.accentSurface or theme.rail
+            end
+        end
+        for index,value in ipairs(values) do
+            local control=button(row,value,UDim2.new(1/#values,-6,0,32),function()
+                selected=value;paint();if onChanged then onChanged(value) end
+            end)
+            control.Position=UDim2.new((index-1)/#values,3,0,2)
+            controls[value]=control
+        end
+        paint()
+        bindAccent(self.tab.owner.style,row,function()paint()end)
+        return {Get=function()return selected end,Set=function(value,silent)
+            selected=value;paint();if not silent and onChanged then onChanged(value) end
+        end}
+    end
+
 end
+
